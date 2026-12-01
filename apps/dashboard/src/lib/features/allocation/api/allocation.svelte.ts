@@ -130,6 +130,8 @@ class AllocationApi extends BaseApiWithErrors {
     fromTutorId: string;
     toTutorId: string;
     reason?: string;
+    /** Switch only this course (default: all of the learner's courses). */
+    courseId?: string;
   }): Promise<'ok' | 'stale' | 'error'> {
     let outcome: 'ok' | 'stale' | 'error' = 'error';
     await this.execute<typeof classroomio.organization.allocations.switch.$post>({

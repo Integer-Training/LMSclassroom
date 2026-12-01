@@ -89,6 +89,13 @@ docker compose -f docker-compose.deploy.yaml logs -f api  # watch startup
   migration is rolled back; fix the cause (or wait for the blocker) and restart. Override for one run with
   `MIGRATION_LOCK_TIMEOUT` / `MIGRATION_STATEMENT_TIMEOUT` (e.g. `10min`) — never `ALTER ROLE ... SET`.
 - **0029 (2026-11-23)** adds nullable `notification.actor_id` and `variant` — additive, no default, no backfill, no data change.
+- **0030 (2026-12-01, manage-courses)** is **additive and idempotent**: `tutor_allocation.scoped boolean NOT NULL DEFAULT false`
+  (every existing row stays unscoped), the new table `tutor_allocation_course` (+ index), and the role row
+  `(5,'WITHDRAWN') ON CONFLICT DO NOTHING`. No backfill, no data change, nothing dropped; every statement is guarded by
+  `IF NOT EXISTS` / `ON CONFLICT`, so re-running is a no-op. The migrate service applies it **before** the new image starts,
+  and the previous image keeps working against the new schema (see the rollback note in `RUNBOOK.md` §8 — scoped links
+  are only visible to the new code). Live checks before/after (read-only): 123 enrolled learners, **0** scoped links, **0**
+  withdrawn memberships.
 - While a table is small (Phase B indexes, 2026-10) a plain `CREATE INDEX IF NOT EXISTS` inside a drizzle
   migration is fine. `CREATE INDEX CONCURRENTLY` **errors inside a drizzle migration** (it runs in a
   transaction) — never put it there.
