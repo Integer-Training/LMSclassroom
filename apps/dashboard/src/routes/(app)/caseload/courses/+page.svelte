@@ -12,12 +12,20 @@
 
   onMount(() => {
     if (!caseloadApi.pipeline) caseloadApi.loadPipeline();
+    caseloadApi.loadTeamCourses();
   });
 
-  const programmes = $derived(caseloadApi.pipeline?.programmes ?? []);
-  const filtered = $derived(
-    programmes.filter((p) => p.title.toLowerCase().includes(searchValue.trim().toLowerCase()))
-  );
+  // Courses with allocated learners (clickable) + course-team courses with no learners yet (listed, not clickable:
+  // the course view is allocation-scoped, so there is nothing to open until a learner is allocated).
+  const programmes = $derived.by(() => {
+    const withLearners = caseloadApi.pipeline?.programmes ?? [];
+    const seen = new Set(withLearners.map((p) => p.courseId));
+    const teamOnly = caseloadApi.teamCourses
+      .filter((c) => !seen.has(c.courseId))
+      .map((c) => ({ courseId: c.courseId, title: c.title, learners: 0 }));
+    return [...withLearners, ...teamOnly];
+  });
+  const filtered = $derived(programmes.filter((p) => p.title.toLowerCase().includes(searchValue.trim().toLowerCase())));
 </script>
 
 <svelte:head>
@@ -34,7 +42,7 @@
     title="No courses yet"
     description={searchValue
       ? 'No courses match your search.'
-      : 'Courses appear here once learners are allocated to you.'}
+      : 'Courses appear here once you are added to a course team.'}
     icon={LibraryBigIcon}
     variant="page"
   />
@@ -44,13 +52,21 @@
       <!-- The card links to the tutor read-only course view (units + submissions grids). This route is
            allocation-scoped server-side (requireStaff) and reads only the caseload content API — it does
            NOT go through the admin course-editor layout, so a non-enrolled tutor is served correctly. -->
-      <CourseCard title={prog.title} description="" href={`/caseload/courses/${prog.courseId}`}>
+      <CourseCard
+        title={prog.title}
+        description=""
+        href={prog.learners > 0 ? `/caseload/courses/${prog.courseId}` : undefined}
+      >
         {#snippet footer()}
           <div class="flex w-full items-center justify-between gap-2">
-            <span class="text-muted-foreground text-sm">
-              {prog.learners} learner{prog.learners === 1 ? '' : 's'}
-            </span>
-            <span class="text-primary text-xs font-medium">Open →</span>
+            {#if prog.learners > 0}
+              <span class="text-muted-foreground text-sm">
+                {prog.learners} learner{prog.learners === 1 ? '' : 's'}
+              </span>
+              <span class="text-primary text-xs font-medium">Open →</span>
+            {:else}
+              <span class="text-muted-foreground text-sm">No learners allocated yet</span>
+            {/if}
           </div>
         {/snippet}
       </CourseCard>

@@ -21,6 +21,7 @@ import { getProgression, getProgressionDetail } from '@api/services/progression/
 import { recordResult } from '@api/services/coursework/marking';
 import { presignFeedbackUploads } from '@api/services/coursework/coursework';
 
+import { listTeamCoursesForTutor } from '@cio/db/queries/allocation';
 import { Hono } from '@api/utils/hono';
 import type { Actor } from '@cio/db/actor';
 import { handleError } from '@api/utils/errors';
@@ -50,6 +51,19 @@ export const caseloadRouter = new Hono()
       return c.json({ success: true, data }, 200);
     } catch (error) {
       return handleError(c, error, 'Failed to load grading pipeline');
+    }
+  })
+  // Courses the tutor is on the course TEAM of (no learner access — names only), so My courses can list a course
+  // before any learner is allocated. Admin gets [] (admins already see every course).
+  .get('/team-courses', requireStaff, async (c) => {
+    try {
+      const actor = c.get('actor') as Actor;
+      if (!actor.authenticated || actor.role !== 'TUTOR' || !actor.orgId)
+        return c.json({ success: true, data: [] }, 200);
+      const data = await listTeamCoursesForTutor(actor.userId, actor.orgId);
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to load team courses');
     }
   })
   // Learner Progression (PearlLMS Phase 9) — the progress table across the caseload. requireStaff =

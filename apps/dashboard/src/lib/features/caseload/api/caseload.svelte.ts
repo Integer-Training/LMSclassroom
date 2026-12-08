@@ -229,6 +229,8 @@ class CaseloadApi extends BaseApi {
   /** Why the last loadLearner failed: 'forbidden' (not in this tutor's caseload) | 'not_found' | 'error'. */
   detailError = $state<'forbidden' | 'not_found' | 'error' | null>(null);
   pipeline = $state<TutorPipeline | null>(null);
+  /** Courses the tutor is on the course team of (names only) — lets My courses show a course before any learner. */
+  teamCourses = $state<{ courseId: string; title: string }[]>([]);
   // Learner Progression (Phase 9): the table + a per-learner detail cache (expandable rows).
   progression = $state<ProgressionList | null>(null);
   progressionDetail = $state<Record<string, ProgressionDetail>>({});
@@ -395,6 +397,17 @@ class CaseloadApi extends BaseApi {
       },
       onError: (result) => {
         snackbar.error(errorText(result));
+      }
+    });
+  }
+
+  /** Course-team courses for My courses (no error toast: the page still works from the pipeline alone). */
+  async loadTeamCourses() {
+    return this.execute<(typeof classroomio.caseload)['team-courses']['$get']>({
+      requestFn: () => classroomio.caseload['team-courses'].$get(),
+      logContext: 'loading team courses',
+      onSuccess: (result) => {
+        this.teamCourses = result.data as { courseId: string; title: string }[];
       }
     });
   }

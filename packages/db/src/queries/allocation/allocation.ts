@@ -1244,6 +1244,33 @@ export async function listOrgCourseOptions(
   return rows.map((r) => ({ ...r, isPublished: !!r.isPublished }));
 }
 
+/**
+ * Courses this tutor is on the course team of (groupmember role TUTOR) in the org, non-deleted. Used only to LIST
+ * the course on the tutor's My courses page before any learner is allocated — it grants no learner access.
+ */
+export async function listTeamCoursesForTutor(
+  tutorId: string,
+  organizationId: string,
+  client: DbOrTxClient = db
+): Promise<{ courseId: string; title: string }[]> {
+  return client
+    .selectDistinct({ courseId: schema.course.id, title: schema.course.title })
+    .from(schema.course)
+    .innerJoin(schema.group, eq(schema.group.id, schema.course.groupId))
+    .innerJoin(
+      schema.groupmember,
+      and(eq(schema.groupmember.groupId, schema.course.groupId), eq(schema.groupmember.roleId, ROLE_TUTOR_ID))
+    )
+    .where(
+      and(
+        eq(schema.groupmember.profileId, tutorId),
+        eq(schema.group.organizationId, organizationId),
+        ne(schema.course.status, 'DELETED')
+      )
+    )
+    .orderBy(asc(schema.course.title), asc(schema.course.id));
+}
+
 export interface CourseTeamTutor {
   courseId: string;
   tutorId: string;
