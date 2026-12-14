@@ -83,7 +83,9 @@ const profiles = vi.hoisted(() => ({
 }));
 const getProfileById = vi.hoisted(() => vi.fn(async (id: string) => (profiles as any)[id]));
 const updateProfile = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('@cio/db/queries/auth', () => ({ getProfileById, updateProfile }));
+const authNames = vi.hoisted(() => ({}) as Record<string, string | null>);
+const getAuthUserName = vi.hoisted(() => vi.fn(async (id: string) => authNames[id] ?? null));
+vi.mock('@cio/db/queries/auth', () => ({ getProfileById, getAuthUserName, updateProfile }));
 const setCredentialPassword = vi.hoisted(() => vi.fn((..._a: unknown[]) => undefined));
 const deleteSessionsByUserId = vi.hoisted(() => vi.fn((..._a: unknown[]) => undefined));
 const redeemWelcomeToken = vi.hoisted(() =>
@@ -252,6 +254,17 @@ describe('sendWelcomeEmail', () => {
     expect('first_name' in contact).toBe(false);
     expect('last_name' in contact).toBe(false);
     expect(contact.email).toBe('l@e2e.local');
+    profiles['u-1'].fullname = 'Lee Learner';
+  });
+
+  it('greets with the admin-typed auth name, not the profile email-prefix fullname', async () => {
+    profiles['u-1'].fullname = 'lee.learner99';
+    authNames['u-1'] = 'Lee Anne Learner';
+    await sendWelcomeEmail('u-1', { orgId: 'o-1' });
+    const contact = JSON.parse(fetchMock.mock.calls[0][1].body).contact;
+    expect(contact.first_name).toBe('Lee');
+    expect(contact.last_name).toBe('Anne Learner');
+    delete authNames['u-1'];
     profiles['u-1'].fullname = 'Lee Learner';
   });
 

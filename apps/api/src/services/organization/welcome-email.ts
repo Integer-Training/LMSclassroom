@@ -7,7 +7,7 @@ import { getDashboardBaseUrl } from '@cio/core/config/dashboard-url';
 import { db, and, eq, inArray, sql } from '@cio/db/drizzle';
 import * as schema from '@cio/db/schema';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
-import { getProfileById } from '@cio/db/queries/auth';
+import { getAuthUserName, getProfileById } from '@cio/db/queries/auth';
 import { deleteWelcomeTokensForUser, redeemWelcomeToken } from '@cio/db/queries/organization';
 import { listLearnerCourseMemberships, listTutorLinksForLearners } from '@cio/db/queries/allocation';
 
@@ -138,7 +138,9 @@ export async function sendWelcomeEmail(
 
     const { token, hash, identifier } = await mintSetPasswordToken(userId);
     const setPasswordUrl = `${getDashboardBaseUrl()}/set-password?token=${token}`;
-    const { first, last } = splitName(profile.fullname);
+    // The admin-typed name lives on the auth user (profile.fullname is usually the email prefix), so prefer it.
+    const authName = await getAuthUserName(userId);
+    const { first, last } = splitName(authName?.trim() || profile.fullname);
 
     let res: Response;
     try {

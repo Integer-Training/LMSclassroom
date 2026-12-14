@@ -95,6 +95,13 @@ export const getProfileById = async (id: string) => {
   return profile;
 };
 
+/** The auth user's display name (the name an admin typed at creation); profile.fullname is often the email prefix. */
+export const getAuthUserName = async (id: string): Promise<string | null> => {
+  const [row] = await db.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, id)).limit(1);
+
+  return row?.name ?? null;
+};
+
 export const getProfileByEmail = async (email: string) => {
   const [profile] = await db.select().from(schema.profile).where(eq(schema.profile.email, email)).limit(1);
 
