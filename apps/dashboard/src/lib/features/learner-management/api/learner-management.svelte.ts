@@ -39,8 +39,11 @@ export interface CreateLearnerInput {
   firstName: string;
   lastName: string;
   email: string;
-  courseId: string;
-  tutorId: string;
+  courseId?: string;
+  tutorId?: string;
+  enrolments?: { courseId: string; tutorId: string }[];
+  /** Tickbox: send the welcome email now. Omit to use the server default. */
+  sendWelcomeEmail?: boolean;
 }
 
 export interface RevealedCredentials {
@@ -48,6 +51,7 @@ export interface RevealedCredentials {
   password: string;
   /** Welcome email outcome for a newly created learner ('skipped' when the mode is not auto). */
   welcomeEmail?: 'sent' | 'skipped' | 'failed';
+  welcomeEmailReason?: string;
 }
 
 class LearnerManagementApi extends BaseApi {
@@ -88,12 +92,13 @@ class LearnerManagementApi extends BaseApi {
             userId: string;
             name: string;
             temporaryPassword: string;
-            welcomeEmail?: { status: 'sent' | 'skipped' | 'failed' };
+            welcomeEmail?: { status: 'sent' | 'skipped' | 'failed'; reason?: string };
           };
           this.revealed = {
             name: data.name,
             password: data.temporaryPassword,
-            welcomeEmail: data.welcomeEmail?.status
+            welcomeEmail: data.welcomeEmail?.status,
+            welcomeEmailReason: data.welcomeEmail?.reason
           };
           this.load();
         },

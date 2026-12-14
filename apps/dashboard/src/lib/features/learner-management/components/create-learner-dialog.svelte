@@ -3,6 +3,7 @@
   import * as Select from '@cio/ui/base/select';
   import { Button } from '@cio/ui/base/button';
   import { Input } from '@cio/ui/base/input';
+  import { Checkbox } from '@cio/ui/base/checkbox';
   import { learnerManagementApi } from '$features/learner-management/api/learner-management.svelte';
   import RevealPanel from './reveal-panel.svelte';
   import AddTutorToCourseDialog from './add-tutor-to-course-dialog.svelte';
@@ -32,6 +33,9 @@
   let rows = $state<Row[]>([{ key: 0, courseId: '', tutorId: '' }]);
   let nextKey = 1;
   let createError = $state('');
+  // Tickbox: email the learner a one-time set-password link now. Only shown when welcome emails are enabled.
+  let sendWelcome = $state(true);
+  const welcomeEnabled = $derived(learnerManagementApi.options.welcomeEmailMode !== 'off');
   // Tutors added to a course's team from this dialog (merged over the server's teamTutorIds).
   let addedTeam = $state<Record<string, string[]>>({});
   let addTutorRowKey = $state<number | null>(null);
@@ -122,6 +126,7 @@
     rows = [{ key: nextKey++, courseId: '', tutorId: '' }];
     createError = '';
     addedTeam = {};
+    sendWelcome = true;
   }
 
   async function submit() {
@@ -131,7 +136,8 @@
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim(),
-      enrolments: rows.map((r) => ({ courseId: r.courseId, tutorId: r.tutorId }))
+      enrolments: rows.map((r) => ({ courseId: r.courseId, tutorId: r.tutorId })),
+      ...(welcomeEnabled ? { sendWelcomeEmail: sendWelcome } : {})
     });
   }
 
@@ -160,6 +166,11 @@
       {#if learnerManagementApi.revealed.welcomeEmail === 'sent'}
         <p class="text-sm text-emerald-600 dark:text-emerald-400">
           Welcome email sent. The learner can set their own password from the link.
+        </p>
+      {:else if learnerManagementApi.revealed.welcomeEmailReason === 'not_requested'}
+        <p class="text-muted-foreground text-sm">
+          No welcome email was sent. Share the temporary password above, or use Resend welcome email in the learner's
+          menu.
         </p>
       {:else if learnerManagementApi.revealed.welcomeEmail === 'failed'}
         <p class="text-sm text-amber-600 dark:text-amber-400">
@@ -271,6 +282,16 @@
             <p class="text-sm text-red-600" role="alert">{createError}</p>
           {/if}
         </div>
+
+        {#if welcomeEnabled}
+          <label class="flex items-start gap-2 text-sm">
+            <Checkbox class="mt-0.5" bind:checked={sendWelcome} />
+            <span>
+              <span class="font-medium">Send welcome email now</span>
+              <span class="text-muted-foreground block text-xs">Emails a one-time link to set their password</span>
+            </span>
+          </label>
+        {/if}
       </div>
 
       <Dialog.Footer class="mt-4">

@@ -155,7 +155,13 @@ export async function sendWelcomeEmail(
             lms_course_name: courseNames.join(', '),
             lms_tutor_name: tutorName
           },
-          contact: { email: profile.email, external_id: userId, first_name: first, last_name: last }
+          contact: {
+            email: profile.email,
+            external_id: userId,
+            // The engine rejects empty strings (min(1)), so a missing part is omitted, not sent as ''.
+            ...(first ? { first_name: first } : {}),
+            ...(last ? { last_name: last } : {})
+          }
         }),
         signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS)
       });

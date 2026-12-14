@@ -47,6 +47,28 @@ describe('createLearner welcome email', () => {
     expect(r.welcomeEmail).toEqual({ status: 'failed' });
   });
 
+  it('tickbox true in manual mode sends', async () => {
+    mode.value = 'manual';
+    sendWelcomeEmail.mockResolvedValue({ status: 'sent' });
+    const r = await createLearner(actor, { ...input, sendWelcomeEmail: true });
+    expect(sendWelcomeEmail).toHaveBeenCalledTimes(1);
+    expect(r.welcomeEmail).toEqual({ status: 'sent' });
+  });
+
+  it.each(['manual', 'auto'] as const)('tickbox false in %s mode sends nothing (not_requested)', async (m) => {
+    mode.value = m;
+    const r = await createLearner(actor, { ...input, sendWelcomeEmail: false });
+    expect(sendWelcomeEmail).not.toHaveBeenCalled();
+    expect(r.welcomeEmail).toEqual({ status: 'skipped', reason: 'not_requested' });
+  });
+
+  it('mode off never sends, even when ticked', async () => {
+    mode.value = 'off';
+    const r = await createLearner(actor, { ...input, sendWelcomeEmail: true });
+    expect(sendWelcomeEmail).not.toHaveBeenCalled();
+    expect(r.welcomeEmail).toEqual({ status: 'skipped' });
+  });
+
   it.each(['off', 'manual'] as const)('%s: sends nothing', async (m) => {
     mode.value = m;
     const r = await createLearner(actor, input);

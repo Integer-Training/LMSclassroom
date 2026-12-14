@@ -240,6 +240,21 @@ describe('sendWelcomeEmail', () => {
     expect(recordAudit.mock.calls[0][0]).toMatchObject({ action: 'welcome_email.sent', entityId: 'u-1' });
   });
 
+  it('omits last_name for a single-word name and both names for an empty name', async () => {
+    profiles['u-1'].fullname = 'Madonna';
+    await sendWelcomeEmail('u-1', { orgId: 'o-1' });
+    let contact = JSON.parse(fetchMock.mock.calls[0][1].body).contact;
+    expect(contact.first_name).toBe('Madonna');
+    expect('last_name' in contact).toBe(false);
+    profiles['u-1'].fullname = '   ';
+    await sendWelcomeEmail('u-1', { orgId: 'o-1' });
+    contact = JSON.parse(fetchMock.mock.calls[1][1].body).contact;
+    expect('first_name' in contact).toBe(false);
+    expect('last_name' in contact).toBe(false);
+    expect(contact.email).toBe('l@e2e.local');
+    profiles['u-1'].fullname = 'Lee Learner';
+  });
+
   it('treats a deduped response as sent', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ accepted: 0, deduped: 1 }), { status: 200 }));
     expect((await sendWelcomeEmail('u-1', { orgId: 'o-1' })).status).toBe('sent');

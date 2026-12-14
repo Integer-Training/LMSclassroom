@@ -353,13 +353,15 @@ export interface CreateLearnerInput {
   tutorId?: string;
   /** 1–20 courses, each with its tutor. The FIRST enrolment's tutor is the learner's primary (oldest) tutor. */
   enrolments?: { courseId: string; tutorId: string }[];
+  /** Admin tickbox. true = send the welcome email (manual or auto), false = don't; omitted = auto sends, manual doesn't. */
+  sendWelcomeEmail?: boolean;
 }
 export interface CreateResult {
   userId: string;
   name: string;
   temporaryPassword: string;
   /** Present for learners: the outcome of the welcome email (skipped when the mode is not 'auto'). */
-  welcomeEmail?: { status: WelcomeEmailResult['status'] };
+  welcomeEmail?: { status: WelcomeEmailResult['status']; reason?: string };
 }
 
 /**
@@ -395,10 +397,14 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
   // write the compliance records. Same logic as Manage courses.
   await enrolNewLearner(actor, userId, email, enrolments, useList);
 
-  // Welcome email (auto mode only). sendWelcomeEmail never throws; the extra try/catch is belt and braces — a mail
-  // problem must never fail the creation (the temporary password is still revealed to the admin).
+  // Welcome email: mode off never sends; an explicit tickbox value wins; omitted keeps the mode default (auto sends).
+  // sendWelcomeEmail never throws; the extra try/catch is belt and braces — a mail problem must never fail the
+  // creation (the temporary password is still revealed to the admin).
   let welcomeStatus: WelcomeEmailResult['status'] = 'skipped';
-  if (welcomeEmailMode() === 'auto') {
+  let welcomeReason: string | undefined;
+  const mode = welcomeEmailMode();
+  if (mode !== 'off' && input.sendWelcomeEmail === false) welcomeReason = 'not_requested';
+  if (mode !== 'off' && (input.sendWelcomeEmail ?? mode === 'auto')) {
     try {
       welcomeStatus = (await sendWelcomeEmail(userId, { actorId: actor.userId, orgId })).status;
     } catch {
@@ -406,7 +412,12 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
     }
   }
 
-  return { userId, name, temporaryPassword, welcomeEmail: { status: welcomeStatus } };
+  return {
+    userId,
+    name,
+    temporaryPassword,
+    welcomeEmail: { status: welcomeStatus, ...(welcomeReason ? { reason: welcomeReason } : {}) }
+  };
 }
 
 /** Admin: (re)send a learner's welcome email with a fresh link (kills the old one). Learners only; not suspended. */

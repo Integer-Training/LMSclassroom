@@ -51,7 +51,9 @@ const ZCreateLearner = z
     // each course with its tutor; the first one's tutor is the primary) or the legacy single courseId + tutorId.
     enrolments: ZLearnerEnrolments.optional(),
     courseId: z.string().uuid().optional(),
-    tutorId: z.string().uuid().optional()
+    tutorId: z.string().uuid().optional(),
+    // Admin tickbox: true = send the welcome email, false = don't; omitted = the mode's default (auto sends, manual not).
+    sendWelcomeEmail: z.boolean().optional()
   })
   .refine((v) => (v.enrolments?.length ?? 0) > 0 || (!!v.courseId && !!v.tutorId), {
     message: 'Choose at least one course and its tutor',
