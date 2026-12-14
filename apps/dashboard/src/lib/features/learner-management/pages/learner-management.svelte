@@ -14,6 +14,7 @@
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import UsersIcon from '@lucide/svelte/icons/users';
   import KeyIcon from '@lucide/svelte/icons/key-round';
+  import MailPlusIcon from '@lucide/svelte/icons/mail-plus';
   import LogInIcon from '@lucide/svelte/icons/log-in';
   import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
   import EllipsisVerticalIcon from '@lucide/svelte/icons/ellipsis-vertical';
@@ -144,6 +145,10 @@
   async function sendLogin(memberId: number) {
     const res = await learnerManagementApi.sendLogin(memberId);
     if (res) showReveal = true;
+  }
+
+  async function resendWelcome(row: LearnerMgmtRow) {
+    await learnerManagementApi.sendWelcomeEmail(row.memberId);
   }
 
   function toggleStatus(row: LearnerMgmtRow) {
@@ -402,6 +407,15 @@
                               >
                                 <KeyIcon class="size-4" /> Reset Password
                               </DropdownMenu.Item>
+                              {#if learnerManagementApi.options.welcomeEmailMode && learnerManagementApi.options.welcomeEmailMode !== 'off'}
+                                <DropdownMenu.Item
+                                  disabled={learnerManagementApi.busyMemberId === row.memberId ||
+                                    row.status === 'DEACTIVATED'}
+                                  onSelect={() => resendWelcome(row)}
+                                >
+                                  <MailPlusIcon class="size-4" /> Resend welcome email
+                                </DropdownMenu.Item>
+                              {/if}
                               <DropdownMenu.Separator />
                               <DropdownMenu.Item
                                 variant={row.status === 'DEACTIVATED' ? 'default' : 'destructive'}

@@ -108,7 +108,13 @@ const envSchema = z.object({
    * result → learner). Default ON; set to the string "false" to disable BOTH. Read at call time so
    * it can be flipped without a rebuild.
    */
-  COURSEWORK_EMAILS_ENABLED: z.string().optional()
+  COURSEWORK_EMAILS_ENABLED: z.string().optional(),
+  /** Integer email engine base URL (e.g. https://engine.example.com) — learner welcome emails are sent as events to it. */
+  EMAIL_ENGINE_URL: z.string().optional(),
+  /** Engine API key (scope events:write). Server-side secret; never logged. */
+  EMAIL_ENGINE_KEY: z.string().optional(),
+  /** Learner welcome email: off (default, sends nothing) | manual (admin Resend button only) | auto (also on learner create). */
+  WELCOME_EMAIL_MODE: z.enum(['off', 'manual', 'auto']).default('off')
 });
 
 export const env = envSchema.parse(process.env);

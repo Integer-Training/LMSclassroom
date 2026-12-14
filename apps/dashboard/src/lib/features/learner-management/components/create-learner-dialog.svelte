@@ -157,6 +157,16 @@
 
       <RevealPanel name={learnerManagementApi.revealed.name} password={learnerManagementApi.revealed.password} />
 
+      {#if learnerManagementApi.revealed.welcomeEmail === 'sent'}
+        <p class="text-sm text-emerald-600 dark:text-emerald-400">
+          Welcome email sent. The learner can set their own password from the link.
+        </p>
+      {:else if learnerManagementApi.revealed.welcomeEmail === 'failed'}
+        <p class="text-sm text-amber-600 dark:text-amber-400">
+          Welcome email not sent. Use Resend welcome email in the learner's menu, or share the temporary password above.
+        </p>
+      {/if}
+
       <Dialog.Footer class="mt-4">
         <Button onclick={done}>Done</Button>
       </Dialog.Footer>

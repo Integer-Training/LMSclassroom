@@ -24,6 +24,12 @@ import { getOrgMemberRoleId } from '@cio/db/queries/allocation';
 import { getProfileById } from '@cio/db/queries/auth';
 import { mintLoginLinkToken } from '@cio/db/auth';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
+import {
+  resendWelcomeEmail,
+  sendWelcomeEmail,
+  welcomeEmailMode,
+  type WelcomeEmailResult
+} from '@api/services/organization/welcome-email';
 
 // Admin Learner-/Tutor-management — org-wide (organizationmember roleId, NOT allocation-scoped). Admin only.
 
@@ -352,6 +358,8 @@ export interface CreateResult {
   userId: string;
   name: string;
   temporaryPassword: string;
+  /** Present for learners: the outcome of the welcome email (skipped when the mode is not 'auto'). */
+  welcomeEmail?: { status: WelcomeEmailResult['status'] };
 }
 
 /**
@@ -387,7 +395,33 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
   // write the compliance records. Same logic as Manage courses.
   await enrolNewLearner(actor, userId, email, enrolments, useList);
 
-  return { userId, name, temporaryPassword };
+  // Welcome email (auto mode only). sendWelcomeEmail never throws; the extra try/catch is belt and braces — a mail
+  // problem must never fail the creation (the temporary password is still revealed to the admin).
+  let welcomeStatus: WelcomeEmailResult['status'] = 'skipped';
+  if (welcomeEmailMode() === 'auto') {
+    try {
+      welcomeStatus = (await sendWelcomeEmail(userId, { actorId: actor.userId, orgId })).status;
+    } catch {
+      welcomeStatus = 'failed';
+    }
+  }
+
+  return { userId, name, temporaryPassword, welcomeEmail: { status: welcomeStatus } };
+}
+
+/** Admin: (re)send a learner's welcome email with a fresh link (kills the old one). Learners only; not suspended. */
+export async function resendLearnerWelcomeEmail(actor: Actor, memberId: number): Promise<WelcomeEmailResult> {
+  assertAdmin(actor);
+  const member = await getOrganizationMemberByIdAndOrg(memberId, actor.orgId);
+  if (!member?.profileId) throw new AppError('Learner not found', ErrorCodes.NOT_FOUND, 404);
+  if ((await getOrgMemberRoleId(actor.orgId, member.profileId)) !== ROLE.STUDENT) {
+    throw new AppError('Learner not found', ErrorCodes.NOT_FOUND, 404);
+  }
+  const profile = await getProfileById(member.profileId);
+  if (!profile || profile.status !== 'ACTIVE') {
+    throw new AppError('This learner is suspended. Reactivate them first.', ErrorCodes.CONFLICT, 409);
+  }
+  return resendWelcomeEmail(actor, member.profileId);
 }
 
 export interface CreateTutorInput {

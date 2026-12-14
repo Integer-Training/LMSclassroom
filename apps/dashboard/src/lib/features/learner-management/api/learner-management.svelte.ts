@@ -31,6 +31,8 @@ export interface LearnerManagement {
 export interface ManagementOptions {
   courses: { courseId: string; title: string | null; teamTutorIds?: string[] }[];
   tutors: { id: string; name: string | null; email: string | null }[];
+  /** Server WELCOME_EMAIL_MODE: 'off' hides the Resend welcome email action. */
+  welcomeEmailMode?: 'off' | 'manual' | 'auto';
 }
 
 export interface CreateLearnerInput {
@@ -44,11 +46,13 @@ export interface CreateLearnerInput {
 export interface RevealedCredentials {
   name: string;
   password: string;
+  /** Welcome email outcome for a newly created learner ('skipped' when the mode is not auto). */
+  welcomeEmail?: 'sent' | 'skipped' | 'failed';
 }
 
 class LearnerManagementApi extends BaseApi {
   data = $state<LearnerManagement | null>(null);
-  options = $state<ManagementOptions>({ courses: [], tutors: [] });
+  options = $state<ManagementOptions>({ courses: [], tutors: [], welcomeEmailMode: 'off' });
   busyMemberId = $state<number | null>(null);
   revealed = $state<RevealedCredentials | null>(null);
   creating = $state(false);
@@ -80,8 +84,17 @@ class LearnerManagementApi extends BaseApi {
         requestFn: () => classroomio.organization.management.learners.$post({ json: input }),
         logContext: 'creating learner',
         onSuccess: (result) => {
-          const data = result.data as { userId: string; name: string; temporaryPassword: string };
-          this.revealed = { name: data.name, password: data.temporaryPassword };
+          const data = result.data as {
+            userId: string;
+            name: string;
+            temporaryPassword: string;
+            welcomeEmail?: { status: 'sent' | 'skipped' | 'failed' };
+          };
+          this.revealed = {
+            name: data.name,
+            password: data.temporaryPassword,
+            welcomeEmail: data.welcomeEmail?.status
+          };
           this.load();
         },
         onError: (result) => {
@@ -113,6 +126,31 @@ class LearnerManagementApi extends BaseApi {
           snackbar.error(errorText(result));
         }
       });
+    } finally {
+      this.busyMemberId = null;
+    }
+  }
+
+  /** Resend the welcome email (fresh one-time set-password link; the previous link stops working). */
+  async sendWelcomeEmail(memberId: number) {
+    this.busyMemberId = memberId;
+    try {
+      const res = await classroomio.organization.management.learners[':memberId']['welcome-email'].$post({
+        param: { memberId: String(memberId) }
+      });
+      if (res.ok) {
+        snackbar.success('Welcome email sent');
+        return true;
+      }
+      snackbar.error('The welcome email could not be sent. Please try again shortly.');
+      return false;
+    } catch (e) {
+      // The api client throws on non-2xx: surface the API's message for the expected cases (mode off 409, cooldown 429,
+      // suspended 409); anything else (502 = the engine did not accept it) gets the generic line.
+      const status = (e as { status?: number } | null)?.status;
+      const apiMessage = status === 409 || status === 429 ? errorText(e) : '';
+      snackbar.error(apiMessage || 'The welcome email could not be sent. Please try again shortly.');
+      return false;
     } finally {
       this.busyMemberId = null;
     }

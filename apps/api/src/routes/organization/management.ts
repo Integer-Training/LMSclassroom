@@ -21,11 +21,13 @@ import {
   getTutorCourses,
   getTutorManagement,
   listAssignableCourses,
+  resendLearnerWelcomeEmail,
   setTutorCourses,
   startImpersonation
 } from '@api/services/organization/management';
 import { addTutorToCourseTeam, getLearnerCourses, setLearnerCourses } from '@api/services/organization/learner-courses';
 import { resetUserPassword } from '@api/services/organization/users';
+import { welcomeEmailMode } from '@api/services/organization/welcome-email';
 import { getOrgProgression, getProgressionDetail } from '@api/services/progression/progression';
 import { listPublishedCoursesForOrg } from '@cio/db/queries/onboarding';
 import { listCourseTeamTutors } from '@cio/db/queries/allocation';
@@ -160,7 +162,7 @@ export const managementRouter = new Hono()
         ...course,
         teamTutorIds: (teams.get(course.courseId) ?? []).filter((t) => t.status !== 'DEACTIVATED').map((t) => t.tutorId)
       }));
-      return c.json({ success: true, data: { courses, tutors } }, 200);
+      return c.json({ success: true, data: { courses, tutors, welcomeEmailMode: welcomeEmailMode() } }, 200);
     } catch (error) {
       return handleError(c, error, 'Failed to load options');
     }
@@ -252,6 +254,17 @@ export const managementRouter = new Hono()
       }
     }
   )
+  // Resend the learner welcome email (fresh one-time set-password link; the old link stops working). Mode off -> 409,
+  // within 60s of the previous send -> 429.
+  .post('/learners/:memberId/welcome-email', requireAdmin, zValidator('param', ZMemberParam), async (c) => {
+    try {
+      const { memberId } = c.req.valid('param');
+      const data = await resendLearnerWelcomeEmail(c.get('actor') as Actor, memberId);
+      return c.json({ success: data.status === 'sent', data }, data.status === 'sent' ? 200 : 502);
+    } catch (error) {
+      return handleError(c, error, 'Failed to send the welcome email');
+    }
+  })
   // "Send login" — regenerate a temp password + reveal it (email delivery is dormant).
   .post('/members/:memberId/reset-password', requireAdmin, zValidator('param', ZMemberParam), async (c) => {
     try {

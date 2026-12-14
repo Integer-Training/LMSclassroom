@@ -12,6 +12,9 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { deleteCookie, getSignedCookie } from 'hono/cookie';
 import { mintReturnToAdminToken } from '@api/services/organization/management';
+import { consumeSetPasswordToken } from '@api/services/organization/welcome-email';
+import { createRateLimiter } from '@api/middlewares/rate-limiter';
+import { extractClientIp } from '@api/utils/redis/key-generators';
 
 const IMP_COOKIE_SECRET = process.env.BETTER_AUTH_SECRET ?? 'insecure-dev-secret-change-me';
 
@@ -22,6 +25,14 @@ const changePasswordApi = auth.api as unknown as {
     headers: Headers;
   }) => Promise<unknown>;
 };
+
+// Public (no session): redeems the emailed welcome link. Per-IP cap so the token space can't be probed.
+const setPasswordRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  message: 'Too many attempts. Please try again later.',
+  keyGenerator: (c) => `set_password:${extractClientIp(c)}`
+});
 
 export const accountRouter = new Hono()
   .route('/', accountWorkspacesRouter)
@@ -83,6 +94,22 @@ export const accountRouter = new Hono()
       return handleError(c, error, 'Failed to create view-as-student token');
     }
   })
+  // Learner welcome email: set a first password from the emailed one-time link (7 days, single use). PUBLIC - the
+  // token is the credential. Every failure is the same generic error. Same length rules as change-password.
+  .post(
+    '/set-password',
+    setPasswordRateLimit,
+    zValidator('json', z.object({ token: z.string().min(1).max(200), newPassword: z.string().min(8).max(128) })),
+    async (c) => {
+      try {
+        const { token, newPassword } = c.req.valid('json');
+        const { email } = await consumeSetPasswordToken(token, newPassword);
+        return c.json({ success: true, data: { email } }, 200);
+      } catch (error) {
+        return handleError(c, error, 'This link is invalid or has expired');
+      }
+    }
+  )
   // Self-service password change. Clears the mustChangePassword flag (force-change-on-first-login) on
   // success. Used both by the forced first-login gate and normal settings.
   //

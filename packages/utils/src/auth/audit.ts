@@ -40,7 +40,12 @@ export const AUDIT_ACTIONS = {
   ID_VERIFICATION_RECORDED: 'id_verification.recorded',
   // PearlLMS — a learner submits periodic feedback about their tutor (learner id + tutor id + milestone +
   // rating numbers only; NEVER the free-text comment, and never any name).
-  TUTOR_FEEDBACK_SUBMITTED: 'tutor_feedback.submitted'
+  TUTOR_FEEDBACK_SUBMITTED: 'tutor_feedback.submitted',
+  // Welcome email (engine event) + the learner setting their own password from the emailed one-time link.
+  // Ids/outcome only - NEVER the token, the link, or the address.
+  WELCOME_EMAIL_SENT: 'welcome_email.sent',
+  WELCOME_EMAIL_FAILED: 'welcome_email.failed',
+  WELCOME_PASSWORD_SET: 'welcome_email.password_set'
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS] | (string & {});

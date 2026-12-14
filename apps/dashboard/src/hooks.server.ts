@@ -148,7 +148,10 @@ export const handle: Handle = async (args) => {
   // PearlLMS Phase-10 HP/SA-1 — baseline security headers (defense-in-depth; also set at the Caddy proxy in
   // prod). HSTS only when the request is genuinely https (direct or via the proxy's X-Forwarded-Proto).
   const isSecure = event.url.protocol === 'https:' || event.request.headers.get('x-forwarded-proto') === 'https';
-  return applySecurityHeaders(applyCspExtensions(response), isSecure);
+  const secured = applySecurityHeaders(applyCspExtensions(response), isSecure);
+  // The welcome-email link carries a one-time token in the query string: never send it onward in a Referer header.
+  if (event.url.pathname === '/set-password') secured.headers.set('Referrer-Policy', 'no-referrer');
+  return secured;
 };
 
 function isSessionBoundaryPath(pathname: string): boolean {

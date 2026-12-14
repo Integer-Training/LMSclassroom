@@ -108,6 +108,10 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SENDER: ${SMTP_SENDER:?}
       SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
+      # Learner welcome email via the Integer email engine. Mode off (default) = nothing is sent.
+      EMAIL_ENGINE_URL: ${EMAIL_ENGINE_URL:-}
+      EMAIL_ENGINE_KEY: ${EMAIL_ENGINE_KEY:-}
+      WELCOME_EMAIL_MODE: ${WELCOME_EMAIL_MODE:-off}
       # Auth secrets — generate strong random values (openssl rand -hex 32); see docs/DEPLOY.md
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?generate a strong BETTER_AUTH_SECRET}
       PRIVATE_SERVER_KEY: ${PRIVATE_SERVER_KEY:?generate a strong PRIVATE_SERVER_KEY}

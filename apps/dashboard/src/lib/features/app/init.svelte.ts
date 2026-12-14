@@ -412,7 +412,7 @@ class AppInitApi extends BaseApi {
     // public catalog. After auth, on a landing/login path, route EVERY role to their own home
     // (homeForRole: admin→/org/{siteName}/dash, tutor→/caseload, manager→/reports, student→/lms) so no one
     // is stranded on the retired marketing root. Runs BEFORE the public-route early-out below.
-    if (PUBLIC_IS_SELFHOSTED === 'true' && (path === '/' || isPublicRoute(path))) {
+    if (PUBLIC_IS_SELFHOSTED === 'true' && path !== '/set-password' && (path === '/' || isPublicRoute(path))) {
       const org = get(currentOrg);
       const home = homeForRole(org.roleId, org.siteName);
       console.log('self-hosted: routing to role home', home);

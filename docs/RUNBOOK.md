@@ -228,3 +228,18 @@ runs **a scoped tutor would temporarily see ALL of that learner's courses**, and
 role is no longer 3). So before rolling back, run the "scoped links" query above; if it returns rows, either roll forward
 instead or tell the affected tutors. Do not delete `tutor_allocation_course` rows or role 5 to "clean up" — that would
 re-expose or lose data.
+
+## Learner welcome email (set-password link)
+
+Sends a 7-day, single-use "Set your password" link to a learner through the Integer email engine (event
+`lms.learner_welcome`). No password is ever emailed or stored in the engine. No migration: tokens live (hashed only) in
+the `verification` table under identifier `welcome-set-password:<sha256>`.
+
+- **Env** (droplet `.env`, passed by `docker-compose.deploy.yaml`): `EMAIL_ENGINE_URL`, `EMAIL_ENGINE_KEY`
+  (scope `events:write`), `WELCOME_EMAIL_MODE` = `off` (default) | `manual` | `auto`. `off` sends nothing.
+- **Rollout:** deploy with `off` -> set the engine automation live -> `manual` (Resend button only) -> `auto` (also on
+  create). Switch back to `off` at any time as the kill-switch (restart the api container).
+- **Audit** (ids only): `welcome_email.sent`, `welcome_email.failed`, `welcome_email.password_set`.
+- **Resend** (admin, learner row menu): mints a fresh link and kills the old one; 60-second cooldown per learner.
+- **A dead link:** the learner sees "This link is invalid or has expired" - resend from the learner row.
+- **Check:** `select occurred_at, action, entity_id from audit_event where action like 'welcome_email.%' order by occurred_at desc limit 50;`
