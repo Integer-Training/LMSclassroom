@@ -53,15 +53,17 @@ export const handleError: HandleServerError = ({ error, event, status, message }
   // HP/SA-5 — full detail (stack/url) stays in the server log, keyed by a correlation id; the client only ever
   // sees a generic message + that id (returned below → $page.error), never the stack or internal path.
   const correlationId = crypto.randomUUID();
+  // /set-password?token=... carries a one-time secret: never log a query string, and scrub any token= in messages.
+  const redact = (v?: string) => v?.replace(/token=[^&\s"\x27]+/gi, 'token=[redacted]');
   console.error('[handleError]', {
     correlationId,
     status,
-    message,
+    message: redact(message),
     method: event.request.method,
-    url: event.url.toString(),
+    path: event.url.pathname,
     name: err?.name,
-    msg: err?.message,
-    stack: err?.stack
+    msg: redact(err?.message),
+    stack: redact(err?.stack)
   });
 
   // 401/403/404 are routine (expired link, wrong URL, no access) and would only flood the event log.
@@ -69,8 +71,8 @@ export const handleError: HandleServerError = ({ error, event, status, message }
     reportToApi(event, {
       eventType: 'client.error',
       severity: 'error',
-      message: err?.message ?? message,
-      stack: err?.stack,
+      message: redact(err?.message ?? message),
+      stack: redact(err?.stack),
       path: event.url.pathname,
       method: event.request.method,
       httpStatus: status,

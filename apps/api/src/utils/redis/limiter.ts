@@ -18,7 +18,7 @@ export class RedisRateLimiter {
     this.maxRequests = maxRequests;
   }
 
-  async isAllowed(key: string): Promise<{ allowed: boolean; remaining: number; resetTime: number }> {
+  async isAllowed(key: string): Promise<{ allowed: boolean; remaining: number; resetTime: number; member: string }> {
     const now = Date.now();
     const windowStart = now - this.windowMs;
     const keyWithPrefix = `${RATE_LIMIT_KEY_PREFIX}${key}`;
@@ -33,7 +33,8 @@ export class RedisRateLimiter {
     multi.zCard(keyWithPrefix);
 
     // Add current request
-    multi.zAdd(keyWithPrefix, { score: now, value: `${now}-${Math.random()}` });
+    const member = `${now}-${Math.random()}`;
+    multi.zAdd(keyWithPrefix, { score: now, value: member });
 
     // Set expiration for the key
     multi.expire(keyWithPrefix, Math.ceil(this.windowMs / 1000));
@@ -53,8 +54,14 @@ export class RedisRateLimiter {
     return {
       allowed: currentCount < this.maxRequests,
       remaining,
-      resetTime
+      resetTime,
+      member
     };
+  }
+
+  /** Remove one counted request (used to not count successful requests). */
+  async refund(key: string, member: string): Promise<void> {
+    await this.redis.zRem(`${RATE_LIMIT_KEY_PREFIX}${key}`, member);
   }
 
   async reset(key: string): Promise<void> {

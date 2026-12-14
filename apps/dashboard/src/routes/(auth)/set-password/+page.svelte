@@ -24,7 +24,9 @@
   let dead = $state(false);
 
   const mismatch = $derived(!!password && !!confirmPassword && password !== confirmPassword);
-  const canSubmit = $derived(password.length >= 8 && password === confirmPassword && !submitting);
+  const tooShort = $derived(password.length > 0 && password.length < 8);
+  const tooLong = $derived(password.length > 128);
+  const canSubmit = $derived(password.length >= 8 && !tooLong && password === confirmPassword && !submitting);
 
   onMount(() => {
     token = page.url.searchParams.get('token') ?? '';
@@ -98,7 +100,11 @@
             disabled={submitting}
             autocomplete="new-password"
           />
-          <Field.Description>At least 8 characters</Field.Description>
+          {#if tooShort || tooLong}
+            <Field.Error>{tooLong ? 'Use at most 128 characters.' : 'Use at least 8 characters.'}</Field.Error>
+          {:else}
+            <Field.Description>At least 8 characters</Field.Description>
+          {/if}
         </Field.Content>
       </Field.Field>
       <Field.Field>

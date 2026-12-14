@@ -84,9 +84,33 @@ const profiles = vi.hoisted(() => ({
 const getProfileById = vi.hoisted(() => vi.fn(async (id: string) => (profiles as any)[id]));
 const updateProfile = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('@cio/db/queries/auth', () => ({ getProfileById, updateProfile }));
-const setCredentialPassword = vi.hoisted(() => vi.fn(async () => undefined));
-const deleteSessionsByUserId = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('@cio/db/queries/organization', () => ({ setCredentialPassword, deleteSessionsByUserId }));
+const setCredentialPassword = vi.hoisted(() => vi.fn((..._a: unknown[]) => undefined));
+const deleteSessionsByUserId = vi.hoisted(() => vi.fn((..._a: unknown[]) => undefined));
+const redeemWelcomeToken = vi.hoisted(() =>
+  vi.fn(async (identifier: string, pw: string) => {
+    const row = store.verification.find((r) => r.identifier === identifier && r.expiresAt > new Date());
+    if (!row) return null;
+    store.verification = store.verification.filter((r) => r !== row);
+    const profile = (profiles as any)[row.value];
+    if (!profile || profile.status !== 'ACTIVE') return null;
+    setCredentialPassword(row.value, pw);
+    updateProfile(row.value, { settings: { mustChangePassword: false } });
+    deleteSessionsByUserId(row.value);
+    return { userId: row.value, email: profile.email as string };
+  })
+);
+const deleteWelcomeTokensForUser = vi.hoisted(() =>
+  vi.fn(async (userId: string, except?: string) => {
+    store.verification = store.verification.filter(
+      (r) => !(r.value === userId && r.identifier.startsWith('welcome-set-password:') && r.identifier !== except)
+    );
+  })
+);
+vi.mock('@cio/db/queries/organization', () => ({
+  WELCOME_TOKEN_PREFIX: 'welcome-set-password:',
+  deleteWelcomeTokensForUser,
+  redeemWelcomeToken
+}));
 vi.mock('@cio/db/queries/allocation', () => ({
   listLearnerCourseMemberships: vi.fn(async () => [{ status: 'enrolled', title: 'iCQ L5 Adult Care' }]),
   listTutorLinksForLearners: vi.fn(async () => [{ tutorName: 'Tia Tutor' }])
@@ -153,12 +177,28 @@ describe('set-password token', () => {
     expect(setCredentialPassword).not.toHaveBeenCalled();
   });
 
-  it('a resend invalidates the earlier link', async () => {
+  it('a successful resend invalidates the earlier link', async () => {
     const first = await mintSetPasswordToken('u-1');
-    const second = await mintSetPasswordToken('u-1');
+    const r = await sendWelcomeEmail('u-1', { orgId: 'o-1' });
+    expect(r.status).toBe('sent');
     expect(store.verification).toHaveLength(1);
     await expect(consumeSetPasswordToken(first.token, 'a-new-password')).rejects.toThrow('invalid or has expired');
-    await expect(consumeSetPasswordToken(second.token, 'a-new-password')).resolves.toBeTruthy();
+  });
+
+  it('a FAILED resend keeps the last good link and drops the new token', async () => {
+    const first = await mintSetPasswordToken('u-1');
+    fetchMock.mockResolvedValue(new Response('boom', { status: 500 }));
+    expect((await sendWelcomeEmail('u-1', { orgId: 'o-1' })).status).toBe('failed');
+    expect(store.verification).toHaveLength(1);
+    await expect(consumeSetPasswordToken(first.token, 'a-new-password')).resolves.toBeTruthy();
+  });
+
+  it('network failure also keeps the last good link', async () => {
+    const first = await mintSetPasswordToken('u-1');
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    await sendWelcomeEmail('u-1', { orgId: 'o-1' });
+    expect(store.verification).toHaveLength(1);
+    await expect(consumeSetPasswordToken(first.token, 'a-new-password')).resolves.toBeTruthy();
   });
 
   it('writes the audit row without any token', async () => {

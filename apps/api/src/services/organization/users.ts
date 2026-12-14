@@ -16,6 +16,7 @@ import {
   countActiveOrgAdmins,
   createOrganizationMember,
   deleteSessionsByUserId,
+  deleteWelcomeTokensForUser,
   getOrganizationMemberByIdAndOrg,
   getOrganizationUsers,
   getSuperAdminMemberId,
@@ -175,6 +176,7 @@ export async function changeOrgUserRole(orgId: string, actor: Actor, memberId: n
   }
 
   await updateOrganizationMemberById(db, memberId, { roleId });
+  if (member.profileId) await deleteWelcomeTokensForUser(member.profileId); // an emailed set-password link must not outlive a role change
 
   await recordAudit({
     actor,
@@ -220,6 +222,7 @@ export async function changeOrgUserStatus(orgId: string, actor: Actor, memberId:
   if (status === 'DEACTIVATED') {
     // Kill live sessions so the deactivation bites on the very next request, not in ≤1h.
     await deleteSessionsByUserId(member.profileId);
+    await deleteWelcomeTokensForUser(member.profileId);
   }
 
   await recordAudit({
@@ -264,6 +267,7 @@ export async function resetUserPassword(
   }
 
   await updateProfile(userId, { settings: { mustChangePassword: true } });
+  await deleteWelcomeTokensForUser(userId); // the emailed link must not override the admin's reset
   await deleteSessionsByUserId(userId); // old sessions can no longer act; user re-logs in with the new pw
 
   await recordAudit({

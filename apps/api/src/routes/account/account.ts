@@ -26,10 +26,12 @@ const changePasswordApi = auth.api as unknown as {
   }) => Promise<unknown>;
 };
 
-// Public (no session): redeems the emailed welcome link. Per-IP cap so the token space can't be probed.
+// Public (no session): redeems the emailed welcome link. Per-IP cap on FAILED attempts only (a care home shares one
+// IP), so the token space can't be probed.
 const setPasswordRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  maxRequests: 10,
+  maxRequests: 30,
+  skipSuccessfulRequests: true,
   message: 'Too many attempts. Please try again later.',
   keyGenerator: (c) => `set_password:${extractClientIp(c)}`
 });

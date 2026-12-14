@@ -4,11 +4,11 @@ import { AppError, ErrorCodes } from '@api/utils/errors';
 import type { Actor } from '@cio/db/actor';
 import { env } from '@cio/core/config/env';
 import { getDashboardBaseUrl } from '@cio/core/config/dashboard-url';
-import { db, and, eq, gt, inArray, like, sql } from '@cio/db/drizzle';
+import { db, and, eq, inArray, sql } from '@cio/db/drizzle';
 import * as schema from '@cio/db/schema';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
-import { getProfileById, updateProfile } from '@cio/db/queries/auth';
-import { deleteSessionsByUserId, setCredentialPassword } from '@cio/db/queries/organization';
+import { getProfileById } from '@cio/db/queries/auth';
+import { deleteWelcomeTokensForUser, redeemWelcomeToken } from '@cio/db/queries/organization';
 import { listLearnerCourseMemberships, listTutorLinksForLearners } from '@cio/db/queries/allocation';
 
 // Learner welcome email: a 7-day, SINGLE-USE "Set your password" link, delivered by the Integer email engine as the
@@ -18,6 +18,7 @@ import { listLearnerCourseMemberships, listTutorLinksForLearners } from '@cio/db
 
 export type WelcomeEmailMode = 'off' | 'manual' | 'auto';
 
+// Must match WELCOME_TOKEN_PREFIX in @cio/db/queries/organization (users.ts).
 const IDENTIFIER_PREFIX = 'welcome-set-password:';
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ENGINE_TIMEOUT_MS = 5000;
@@ -34,19 +35,22 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-/** Mint a fresh token for a user, invalidating their earlier welcome tokens. Returns the RAW token + its hash. */
-export async function mintSetPasswordToken(userId: string): Promise<{ token: string; hash: string }> {
+/**
+ * Mint a fresh token for a user. Earlier tokens are NOT deleted here: the caller removes them only once the engine has
+ * accepted the new one (`deleteWelcomeTokensForUser(userId, identifier)`), so a failed send never kills the last good link.
+ */
+export async function mintSetPasswordToken(
+  userId: string
+): Promise<{ token: string; hash: string; identifier: string }> {
   const token = randomBytes(32).toString('base64url');
   const hash = hashToken(token);
-  await db
-    .delete(schema.verification)
-    .where(and(eq(schema.verification.value, userId), like(schema.verification.identifier, `${IDENTIFIER_PREFIX}%`)));
+  const identifier = `${IDENTIFIER_PREFIX}${hash}`;
   await db.insert(schema.verification).values({
-    identifier: `${IDENTIFIER_PREFIX}${hash}`,
+    identifier,
     value: userId,
     expiresAt: new Date(Date.now() + TOKEN_TTL_MS)
   });
-  return { token, hash };
+  return { token, hash, identifier };
 }
 
 /**
@@ -57,25 +61,9 @@ export async function consumeSetPasswordToken(token: string, newPassword: string
   const invalid = () => new AppError(INVALID_LINK_MESSAGE, ErrorCodes.VALIDATION_ERROR, 400);
   if (!token || token.length > 200) throw invalid();
 
-  const rows = await db
-    .delete(schema.verification)
-    .where(
-      and(
-        eq(schema.verification.identifier, `${IDENTIFIER_PREFIX}${hashToken(token)}`),
-        gt(schema.verification.expiresAt, new Date())
-      )
-    )
-    .returning({ value: schema.verification.value });
-  const userId = rows[0]?.value;
-  if (!userId) throw invalid();
-
-  const profile = await getProfileById(userId);
-  if (!profile || profile.status !== 'ACTIVE') throw invalid();
-
-  await setCredentialPassword(userId, newPassword);
-  await updateProfile(userId, { settings: { mustChangePassword: false } });
-  // Anything signed in with the old (temporary) password stops working; the learner logs in with the new one.
-  await deleteSessionsByUserId(userId);
+  const redeemed = await redeemWelcomeToken(`${IDENTIFIER_PREFIX}${hashToken(token)}`, newPassword);
+  if (!redeemed) throw invalid();
+  const { userId } = redeemed;
   await recordAudit({
     actor: { userId, orgId: null },
     action: AUDIT_ACTIONS.WELCOME_PASSWORD_SET,
@@ -83,7 +71,7 @@ export async function consumeSetPasswordToken(token: string, newPassword: string
     entityId: userId,
     metadata: {}
   });
-  return { email: profile.email ?? null };
+  return { email: redeemed.email };
 }
 
 export interface WelcomeEmailResult {
@@ -99,6 +87,15 @@ async function audit(actorId: string | null, orgId: string | null, userId: strin
     entityId: userId,
     metadata: ok ? {} : { reason: reason ?? 'unknown' }
   });
+}
+
+/** Remove a just-minted token whose email was not accepted (best effort; it would expire anyway). */
+async function dropToken(identifier: string): Promise<void> {
+  try {
+    await db.delete(schema.verification).where(eq(schema.verification.identifier, identifier));
+  } catch {
+    /* ignore */
+  }
 }
 
 /** Cleaned "First Last" -> { first, last }. */
@@ -139,7 +136,7 @@ export async function sendWelcomeEmail(
     const courseNames = memberships.filter((m) => m.status === 'enrolled').map((m) => m.title);
     const tutorName = links.find((l) => l.tutorName)?.tutorName ?? '';
 
-    const { token, hash } = await mintSetPasswordToken(userId);
+    const { token, hash, identifier } = await mintSetPasswordToken(userId);
     const setPasswordUrl = `${getDashboardBaseUrl()}/set-password?token=${token}`;
     const { first, last } = splitName(profile.fullname);
 
@@ -164,21 +161,26 @@ export async function sendWelcomeEmail(
       });
     } catch (error) {
       const reason = error instanceof Error && error.name === 'TimeoutError' ? 'engine_timeout' : 'engine_unreachable';
+      await dropToken(identifier);
       await audit(actorId, opts.orgId, userId, false, reason);
       return { status: 'failed', reason };
     }
 
     if (!res.ok) {
       const reason = `engine_http_${res.status}`;
+      await dropToken(identifier);
       await audit(actorId, opts.orgId, userId, false, reason);
       return { status: 'failed', reason };
     }
     const body = (await res.json().catch(() => null)) as { accepted?: number; deduped?: number } | null;
     if (!body || !((body.accepted ?? 0) >= 1 || (body.deduped ?? 0) >= 1)) {
+      await dropToken(identifier);
       await audit(actorId, opts.orgId, userId, false, 'engine_not_accepted');
       return { status: 'failed', reason: 'engine_not_accepted' };
     }
 
+    // Accepted: only now do the user's earlier links stop working.
+    await deleteWelcomeTokensForUser(userId, identifier);
     await audit(actorId, opts.orgId, userId, true);
     return { status: 'sent' };
   } catch (error) {

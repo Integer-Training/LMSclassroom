@@ -404,7 +404,7 @@ class AppInitApi extends BaseApi {
     // Force a password change on first login for admin-provisioned accounts. settings.mustChangePassword
     // is set at creation / password-reset and cleared by /change-password on success.
     const mustChangePassword = !!(get(profile)?.settings as Record<string, unknown> | undefined)?.mustChangePassword;
-    if (mustChangePassword && path !== '/change-password') {
+    if (mustChangePassword && path !== '/change-password' && path !== '/set-password') {
       return goto(resolve('/change-password', {}));
     }
 

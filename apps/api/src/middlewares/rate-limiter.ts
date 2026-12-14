@@ -85,13 +85,17 @@ export const createRateLimiter = (options: RateLimiterOptions = {}): MiddlewareH
     }
 
     const maxRequests = typeof opts.maxRequests === 'function' ? opts.maxRequests(c) : opts.maxRequests;
-    let result: { allowed: boolean; remaining: number; resetTime: number };
+    let result: { allowed: boolean; remaining: number; resetTime: number; member?: string };
+    let limiterRef: RedisRateLimiter | undefined;
+    let limiterKey = '';
 
     try {
       const limiter = new RedisRateLimiter(redis, opts.windowMs, maxRequests);
+      limiterRef = limiter;
 
       // Generate rate limit key
       const key = opts.keyGenerator(c);
+      limiterKey = key;
 
       // Check rate limit (bounded — a stalled Redis command must not hold up the request; the catch fails open).
       result = await withTimeout(limiter.isAllowed(key), RATE_LIMIT_CHECK_TIMEOUT_MS, 'rate-limit check');
@@ -133,6 +137,19 @@ export const createRateLimiter = (options: RateLimiterOptions = {}): MiddlewareH
     }
 
     await next();
+
+    // Count only failed requests (e.g. wrong/expired tokens): give the slot back after a success.
+    if (opts.skipSuccessfulRequests && result.member && limiterRef && c.res.status < 400) {
+      try {
+        await withTimeout(
+          limiterRef.refund(limiterKey, result.member),
+          RATE_LIMIT_CHECK_TIMEOUT_MS,
+          'rate-limit refund'
+        );
+      } catch {
+        /* best effort */
+      }
+    }
   };
 };
 

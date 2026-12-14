@@ -1,9 +1,11 @@
 import * as schema from '@db/schema';
 
 import bcrypt from 'bcrypt';
-import { and, count, desc, eq, ilike, lt, or } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, like, lt, ne, or, sql } from 'drizzle-orm';
 
-import { db } from '@db/drizzle';
+import { db, runInTransaction } from '@db/drizzle';
+
+const ROLE_STUDENT_ID = 3;
 
 // Admin user-management queries (Phase 1 Step 7). Lists org members across ALL roles joined to their
 // profile so the admin sees role + account status together (nothing existing returns both).
@@ -97,6 +99,76 @@ export async function getOrganizationUsers(orgId: string, options: GetOrganizati
 /** Delete all of a user's sessions — used on deactivation so the live session dies immediately. */
 export async function deleteSessionsByUserId(userId: string): Promise<void> {
   await db.delete(schema.session).where(eq(schema.session.userId, userId));
+}
+
+/** Identifier prefix of the emailed set-password tokens in the `verification` table (value = user id; hash only). */
+export const WELCOME_TOKEN_PREFIX = 'welcome-set-password:';
+
+/** Delete a user's welcome tokens (all of them, or all except `exceptIdentifier`). Used on resend, reset, role change, suspend. */
+export async function deleteWelcomeTokensForUser(userId: string, exceptIdentifier?: string): Promise<void> {
+  const conds = [
+    eq(schema.verification.value, userId),
+    like(schema.verification.identifier, `${WELCOME_TOKEN_PREFIX}%`)
+  ];
+  if (exceptIdentifier) conds.push(ne(schema.verification.identifier, exceptIdentifier));
+  await db.delete(schema.verification).where(and(...conds));
+}
+
+/**
+ * Redeem a welcome token in ONE transaction: delete the token (single use), require an ACTIVE student, set the
+ * credential password, clear mustChangePassword and delete the user's sessions. A DB error rolls everything back, so
+ * the link is not burnt. Returns null for any unusable token (unknown, used, expired, not an active student).
+ */
+export async function redeemWelcomeToken(
+  identifier: string,
+  plainPassword: string
+): Promise<{ userId: string; email: string | null } | null> {
+  const passwordHash = await bcrypt.hash(plainPassword, 10);
+  return runInTransaction(async (tx) => {
+    const rows = await tx
+      .delete(schema.verification)
+      .where(and(eq(schema.verification.identifier, identifier), sql`${schema.verification.expiresAt} > now()`))
+      .returning({ value: schema.verification.value });
+    const userId = rows[0]?.value;
+    if (!userId) return null;
+
+    const [profile] = await tx
+      .select({ status: schema.profile.status, email: schema.profile.email })
+      .from(schema.profile)
+      .where(eq(schema.profile.id, userId))
+      .limit(1);
+    if (!profile || profile.status !== 'ACTIVE') return null;
+    // 3 = STUDENT (same constant as allocation.ts); welcome links are only ever minted for learners.
+    const [student] = await tx
+      .select({ id: schema.organizationmember.id })
+      .from(schema.organizationmember)
+      .where(
+        and(eq(schema.organizationmember.profileId, userId), eq(schema.organizationmember.roleId, ROLE_STUDENT_ID))
+      )
+      .limit(1);
+    if (!student) return null;
+
+    const [existing] = await tx
+      .select({ id: schema.account.id })
+      .from(schema.account)
+      .where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, 'credential')))
+      .limit(1);
+    if (existing) {
+      await tx.update(schema.account).set({ password: passwordHash }).where(eq(schema.account.id, existing.id));
+    } else {
+      await tx
+        .insert(schema.account)
+        .values({ userId, providerId: 'credential', accountId: userId, password: passwordHash });
+    }
+    await tx
+      .update(schema.profile)
+      .set({
+        settings: sql`coalesce(${schema.profile.settings}, '{}'::jsonb) || '{"mustChangePassword": false}'::jsonb`
+      })
+      .where(eq(schema.profile.id, userId));
+    await tx.delete(schema.session).where(eq(schema.session.userId, userId));
+    return { userId, email: profile.email ?? null };
+  });
 }
 
 /** A session touched more recently than this is not rewritten by the heartbeat. */
