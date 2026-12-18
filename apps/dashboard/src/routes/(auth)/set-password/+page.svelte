@@ -120,10 +120,14 @@
   {:else if linkState === 'used'}
     <div class="ui:flex ui:flex-col ui:gap-4">
       <div>
-        <Card.Title class="ui:text-xl">Your password is already set</Card.Title>
+        <Card.Title class="ui:text-xl">This link has already been used</Card.Title>
         <Card.Description class="ui:mt-2">
-          This link has already been used. If you set your password from the link in your welcome email or text message,
-          you're all set — log in with your email address and the password you chose.
+          If you've already set your password from the link in your welcome email or text message, you're all set — log
+          in with your email address and the password you chose.
+        </Card.Description>
+        <Card.Description class="ui:mt-2">
+          Haven't set a password yet? Use the most recent welcome message we sent you, or choose "Forgot your password?"
+          below.
         </Card.Description>
       </div>
       <Button type="button" class="ui:w-full" onclick={() => goto(resolve('/login', {}))}>Go to login</Button>
