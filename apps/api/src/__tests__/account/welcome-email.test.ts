@@ -110,10 +110,18 @@ const deleteWelcomeTokensForUser = vi.hoisted(() =>
     );
   })
 );
+const getWelcomeTokenState = vi.hoisted(() =>
+  vi.fn(async (identifier: string) => {
+    const row = store.verification.find((r) => r.identifier === identifier);
+    if (!row) return null;
+    return row.expiresAt > new Date() ? 'valid' : 'expired';
+  })
+);
 vi.mock('@cio/db/queries/organization', () => ({
   WELCOME_TOKEN_PREFIX: 'welcome-set-password:',
   deleteWelcomeTokensForUser,
-  redeemWelcomeToken
+  redeemWelcomeToken,
+  getWelcomeTokenState
 }));
 vi.mock('@cio/db/queries/allocation', () => ({
   listLearnerCourseMemberships: vi.fn(async () => [{ status: 'enrolled', title: 'iCQ L5 Adult Care' }]),
@@ -121,6 +129,7 @@ vi.mock('@cio/db/queries/allocation', () => ({
 }));
 
 import {
+  checkSetPasswordToken,
   consumeSetPasswordToken,
   mintSetPasswordToken,
   resendWelcomeEmail,
@@ -210,6 +219,40 @@ describe('set-password token', () => {
     const { token } = await mintSetPasswordToken('u-1');
     await consumeSetPasswordToken(token, 'a-new-password');
     expect(JSON.stringify(recordAudit.mock.calls)).not.toContain(token);
+  });
+});
+
+describe('checkSetPasswordToken (read-only link status)', () => {
+  it('valid for a live token, and does not consume it', async () => {
+    const { token } = await mintSetPasswordToken('u-1');
+    expect(await checkSetPasswordToken(token)).toBe('valid');
+    expect(await checkSetPasswordToken(token)).toBe('valid');
+    expect(store.verification).toHaveLength(1);
+    expect(redeemWelcomeToken).not.toHaveBeenCalled();
+    expect(setCredentialPassword).not.toHaveBeenCalled();
+    await expect(consumeSetPasswordToken(token, 'a-new-password')).resolves.toBeTruthy();
+  });
+
+  it('expired for an expired token, row left in place', async () => {
+    const { token } = await mintSetPasswordToken('u-1');
+    store.verification[0].expiresAt = new Date(Date.now() - 1000);
+    expect(await checkSetPasswordToken(token)).toBe('expired');
+    expect(store.verification).toHaveLength(1);
+  });
+
+  it('used once the token has been consumed, and for unknown or empty tokens', async () => {
+    const { token } = await mintSetPasswordToken('u-1');
+    await consumeSetPasswordToken(token, 'a-new-password');
+    expect(await checkSetPasswordToken(token)).toBe('used');
+    expect(await checkSetPasswordToken('nope')).toBe('used');
+    expect(await checkSetPasswordToken('')).toBe('used');
+    expect(await checkSetPasswordToken('x'.repeat(201))).toBe('used');
+  });
+
+  it('looks up by hash only (the raw token never reaches the db layer)', async () => {
+    const { token } = await mintSetPasswordToken('u-1');
+    await checkSetPasswordToken(token);
+    expect(JSON.stringify(getWelcomeTokenState.mock.calls)).not.toContain(token);
   });
 });
 

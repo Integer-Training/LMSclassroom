@@ -10,7 +10,7 @@ import { db, and, eq, inArray, sql } from '@cio/db/drizzle';
 import * as schema from '@cio/db/schema';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
 import { getAuthUserName, getProfileById, getProfilePhone } from '@cio/db/queries/auth';
-import { deleteWelcomeTokensForUser, redeemWelcomeToken } from '@cio/db/queries/organization';
+import { deleteWelcomeTokensForUser, getWelcomeTokenState, redeemWelcomeToken } from '@cio/db/queries/organization';
 import { listLearnerCourseMemberships, listTutorLinksForLearners } from '@cio/db/queries/allocation';
 
 // Learner welcome email: a 7-day, SINGLE-USE "Set your password" link, delivered by the Integer email engine as the
@@ -74,6 +74,19 @@ export async function consumeSetPasswordToken(token: string, newPassword: string
     metadata: {}
   });
   return { email: redeemed.email };
+}
+
+export type SetPasswordLinkStatus = 'valid' | 'used' | 'expired';
+
+/**
+ * Read-only status of a set-password link, so the page can say "already set" up front. Never consumes or modifies the
+ * token. Consumed tokens are deleted, so a missing row = 'used' (never-existed is indistinguishable; tokens are
+ * 256-bit so that is fine). The token is never logged.
+ */
+export async function checkSetPasswordToken(token: string): Promise<SetPasswordLinkStatus> {
+  if (!token || token.length > 200) return 'used';
+  const state = await getWelcomeTokenState(`${IDENTIFIER_PREFIX}${hashToken(token)}`);
+  return state ?? 'used';
 }
 
 export interface WelcomeEmailResult {

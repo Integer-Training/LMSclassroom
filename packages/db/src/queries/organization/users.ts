@@ -115,6 +115,20 @@ export async function deleteWelcomeTokensForUser(userId: string, exceptIdentifie
 }
 
 /**
+ * Read-only: is this welcome token still redeemable? 'valid' / 'expired' when the row exists, null when it does not
+ * (consumed tokens are deleted). Never modifies the row.
+ */
+export async function getWelcomeTokenState(identifier: string): Promise<'valid' | 'expired' | null> {
+  const [row] = await db
+    .select({ live: sql<boolean>`${schema.verification.expiresAt} > now()` })
+    .from(schema.verification)
+    .where(eq(schema.verification.identifier, identifier))
+    .limit(1);
+  if (!row) return null;
+  return row.live ? 'valid' : 'expired';
+}
+
+/**
  * Redeem a welcome token in ONE transaction: delete the token (single use), require an ACTIVE student, set the
  * credential password, clear mustChangePassword and delete the user's sessions. A DB error rolls everything back, so
  * the link is not burnt. Returns null for any unusable token (unknown, used, expired, not an active student).

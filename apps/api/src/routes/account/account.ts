@@ -12,7 +12,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { deleteCookie, getSignedCookie } from 'hono/cookie';
 import { mintReturnToAdminToken } from '@api/services/organization/management';
-import { consumeSetPasswordToken } from '@api/services/organization/welcome-email';
+import { checkSetPasswordToken, consumeSetPasswordToken } from '@api/services/organization/welcome-email';
 import { createRateLimiter } from '@api/middlewares/rate-limiter';
 import { extractClientIp } from '@api/utils/redis/key-generators';
 
@@ -109,6 +109,21 @@ export const accountRouter = new Hono()
         return c.json({ success: true, data: { email } }, 200);
       } catch (error) {
         return handleError(c, error, 'This link is invalid or has expired');
+      }
+    }
+  )
+  // Read-only link status for the set-password page (valid / used / expired). PUBLIC, same limiter; never consumes the token.
+  .post(
+    '/set-password/check',
+    setPasswordRateLimit,
+    zValidator('json', z.object({ token: z.string().min(1).max(200) })),
+    async (c) => {
+      try {
+        const { token } = c.req.valid('json');
+        const status = await checkSetPasswordToken(token);
+        return c.json({ success: true, data: { status } }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to check link');
       }
     }
   )
