@@ -31,7 +31,8 @@ import {
 } from '@cio/db/queries/learner-profile';
 import { updateOrganizationMemberById } from '@cio/db/queries/organization/invite';
 import { markUserAndProfileEmailVerified, updateProfile, updateUserAndProfileName } from '@cio/db/queries/auth';
-import { getProfileById } from '@cio/db/queries/auth';
+import { getProfileById, getProfilePhone, setProfilePhone } from '@cio/db/queries/auth';
+import { parseOptionalUkMobile } from '@api/services/organization/mobile';
 import { db, runInTransaction } from '@cio/db/drizzle';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
 import { ROLE, roleIdToName } from '@cio/utils/constants';
@@ -313,10 +314,15 @@ async function resolveMemberUserId(orgId: string, memberId: number): Promise<str
 }
 
 /** Admin-only: read a learner's PII (all-null shape when no row exists yet). */
-export async function getLearnerProfile(orgId: string, memberId: number): Promise<LearnerProfileFields> {
+export async function getLearnerProfile(
+  orgId: string,
+  memberId: number
+): Promise<LearnerProfileFields & { mobile: string | null }> {
   const userId = await resolveMemberUserId(orgId, memberId);
   const row = await getLearnerProfileByUserId(userId);
   return {
+    // UK mobile (E.164) lives on profile.phone; returned ONLY by this admin-only endpoint.
+    mobile: await getProfilePhone(userId),
     dateOfBirth: row?.dateOfBirth ?? null,
     niNumber: row?.niNumber ?? null,
     gender: row?.gender ?? null,
@@ -361,7 +367,7 @@ export async function updateLearnerProfile(orgId: string, actor: Actor, memberId
  * transaction so tables, reports, emails and login all agree. Email, username, password and sessions are
  * untouched. No-op when unchanged. Audits `profile.updated` with the field NAME only (never the value).
  */
-export async function updateMemberName(orgId: string, actor: Actor, memberId: number, name: string) {
+export async function updateMemberName(orgId: string, actor: Actor, memberId: number, name: string, mobile?: string) {
   const member = await resolveMember(orgId, memberId);
   if (!member.profileId) {
     throw new AppError('User not found in this organization', ErrorCodes.NOT_FOUND, 404);
@@ -370,19 +376,37 @@ export async function updateMemberName(orgId: string, actor: Actor, memberId: nu
   if (roleId !== ROLE.TUTOR && roleId !== ROLE.STUDENT) {
     throw new AppError('Only tutor and learner details can be edited here', ErrorCodes.FORBIDDEN, 403);
   }
+  // Mobile (learners only): omitted = unchanged, '' = clear, else a valid UK mobile saved as +447…. Validated BEFORE any write.
+  let newPhone: string | null | undefined;
+  if (mobile !== undefined) {
+    if (roleId !== ROLE.STUDENT) {
+      throw new AppError('A mobile number can only be set for learners', ErrorCodes.VALIDATION_ERROR, 400, 'mobile');
+    }
+    newPhone = parseOptionalUkMobile(mobile);
+  }
   const existing = await getProfileById(member.profileId);
-  if (existing?.fullname === name) return { userId: member.profileId, changed: false };
+  const nameChanged = existing?.fullname !== name;
+  const phoneChanged = newPhone !== undefined && newPhone !== (await getProfilePhone(member.profileId));
+  if (!nameChanged && !phoneChanged) return { userId: member.profileId, changed: false };
 
-  await runInTransaction((tx) => updateUserAndProfileName(member.profileId!, name, tx));
+  const userId = member.profileId;
+  await runInTransaction(async (tx) => {
+    if (nameChanged) await updateUserAndProfileName(userId, name, tx);
+    if (phoneChanged) await setProfilePhone(userId, newPhone ?? null, tx);
+  });
 
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.PROFILE_UPDATED,
     entityType: 'profile',
-    entityId: member.profileId,
-    metadata: { fields: ['fullname'] } // field NAME only — never the value
+    entityId: userId,
+    // field NAMES / a bare flag only — never the name or the number
+    metadata: {
+      fields: [...(nameChanged ? ['fullname'] : []), ...(phoneChanged ? ['phone'] : [])],
+      ...(phoneChanged ? { phoneChanged: true } : {})
+    }
   });
-  return { userId: member.profileId, changed: true };
+  return { userId, changed: true };
 }
 
 export const _roleName = roleIdToName; // re-export convenience (kept for callers/tests)

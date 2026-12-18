@@ -6,6 +6,7 @@
   import { snackbar } from '$features/ui/snackbar/store';
   import IdVerificationControl from '$features/registrations/components/id-verification-control.svelte';
   import LearnerPiiForm from '$features/users/components/learner-pii-form.svelte';
+  import { normaliseUkMobile } from '@cio/utils/functions';
   import { usersApi, EMPTY_LEARNER_PROFILE, type LearnerProfile } from '$features/users/api/users.svelte';
 
   // Admin "Edit details" for a tutor or learner: the display NAME (updates both name columns server-side)
@@ -29,6 +30,9 @@
   let profileForm = $state<LearnerProfile>({ ...EMPTY_LEARNER_PROFILE });
   let profileSnapshot = $state('');
   let profileLoading = $state(false);
+  // Learner UK mobile (admin-only). Shown as the stored +447… form; edited freely, normalised on save.
+  let mobileValue = $state('');
+  let mobileSnapshot = $state('');
   let busy = $state(false);
 
   // Re-seed only when the dialog opens for a member; the form state is written here, so it must not be tracked
@@ -42,11 +46,16 @@
       nameValue = seedName;
       profileForm = { ...EMPTY_LEARNER_PROFILE };
       profileSnapshot = JSON.stringify(profileForm);
+      mobileValue = '';
+      mobileSnapshot = '';
       if (!learner) return;
       profileLoading = true;
       usersApi.getProfile(id).then((loaded) => {
         if (memberId !== id) return;
-        profileForm = { ...EMPTY_LEARNER_PROFILE, ...loaded };
+        const { mobile, ...pii } = loaded ?? ({} as { mobile?: string | null });
+        profileForm = { ...EMPTY_LEARNER_PROFILE, ...pii };
+        mobileValue = mobile ?? '';
+        mobileSnapshot = mobileValue;
         profileSnapshot = JSON.stringify(profileForm);
         profileLoading = false;
       });
@@ -56,19 +65,27 @@
   const nameChanged = $derived(nameValue.trim() !== name.trim());
   const profileChanged = $derived(isLearner && !profileLoading && JSON.stringify(profileForm) !== profileSnapshot);
 
+  const mobileChanged = $derived(isLearner && !profileLoading && mobileValue.trim() !== mobileSnapshot.trim());
+  // Blank is fine (clears it); anything else must be a UK mobile.
+  const mobileInvalid = $derived(mobileChanged && mobileValue.trim() !== '' && !normaliseUkMobile(mobileValue));
+
   async function submit() {
-    if (memberId == null || busy) return;
+    if (memberId == null || busy || mobileInvalid) return;
     busy = true;
     try {
-      if (nameChanged) {
-        const ok = await usersApi.updateDetails(memberId, nameValue.trim());
+      if (nameChanged || mobileChanged) {
+        const ok = await usersApi.updateDetails(
+          memberId,
+          nameValue.trim(),
+          mobileChanged ? (normaliseUkMobile(mobileValue) ?? '') : undefined
+        );
         if (!ok) return;
       }
       if (profileChanged) {
         const ok = await usersApi.saveProfile(memberId, profileForm);
         if (!ok) return;
       }
-      if (nameChanged && !profileChanged) snackbar.success('Details updated');
+      if ((nameChanged || mobileChanged) && !profileChanged) snackbar.success('Details updated');
       open = false;
       onDone?.();
     } finally {
@@ -96,6 +113,24 @@
         <p class="ui:text-muted-foreground text-xs">Email can't be changed</p>
       </div>
       {#if isLearner}
+        <div class="space-y-1">
+          <label for="edit-details-mobile" class="text-sm font-medium">Mobile (optional)</label>
+          <Input
+            id="edit-details-mobile"
+            type="tel"
+            inputmode="tel"
+            autocomplete="off"
+            placeholder="07…"
+            bind:value={mobileValue}
+            disabled={profileLoading}
+            maxlength={40}
+          />
+          {#if mobileInvalid}
+            <p class="text-destructive text-xs">Enter a UK mobile number (07…)</p>
+          {:else}
+            <p class="ui:text-muted-foreground text-xs">Used for the welcome text message. Leave blank for none.</p>
+          {/if}
+        </div>
         <LearnerPiiForm bind:form={profileForm} loading={profileLoading} />
         {#if learnerProfileId}
           {#key learnerProfileId}
@@ -108,7 +143,11 @@
         <Button
           onclick={submit}
           loading={busy}
-          disabled={busy || profileLoading || !nameValue.trim() || (!nameChanged && !profileChanged)}
+          disabled={busy ||
+            profileLoading ||
+            !nameValue.trim() ||
+            mobileInvalid ||
+            (!nameChanged && !profileChanged && !mobileChanged)}
         >
           Save
         </Button>

@@ -6,3 +6,4 @@ export * from './reorder';
 export * from './sanitize';
 export * from './slug';
 export * from './transcript-vtt';
+export * from './phone';

@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'crypto';
 
+import { ukMobileLast3 } from '@cio/utils/functions';
+
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import type { Actor } from '@cio/db/actor';
 import { env } from '@cio/core/config/env';
@@ -7,7 +9,7 @@ import { getDashboardBaseUrl } from '@cio/core/config/dashboard-url';
 import { db, and, eq, inArray, sql } from '@cio/db/drizzle';
 import * as schema from '@cio/db/schema';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
-import { getAuthUserName, getProfileById } from '@cio/db/queries/auth';
+import { getAuthUserName, getProfileById, getProfilePhone } from '@cio/db/queries/auth';
 import { deleteWelcomeTokensForUser, redeemWelcomeToken } from '@cio/db/queries/organization';
 import { listLearnerCourseMemberships, listTutorLinksForLearners } from '@cio/db/queries/allocation';
 
@@ -77,6 +79,14 @@ export async function consumeSetPasswordToken(token: string, newPassword: string
 export interface WelcomeEmailResult {
   status: 'sent' | 'skipped' | 'failed';
   reason?: string;
+  /**
+   * Whether the engine was given a mobile for the welcome text: 'included' (the learner has a UK mobile on file;
+   * the engine texts it unless the contact opted out) or 'no_phone' (email only). Only set when status is 'sent'.
+   * Never carries the number itself.
+   */
+  sms?: 'included' | 'no_phone';
+  /** Last 3 digits of the mobile, for the admin's confirmation text only ("ending 431"). Never the full number. */
+  smsEnding?: string;
 }
 
 async function audit(actorId: string | null, orgId: string | null, userId: string, ok: boolean, reason?: string) {
@@ -141,6 +151,8 @@ export async function sendWelcomeEmail(
     // The admin-typed name lives on the auth user (profile.fullname is usually the email prefix), so prefer it.
     const authName = await getAuthUserName(userId);
     const { first, last } = splitName(authName?.trim() || profile.fullname);
+    // ADMIN-ONLY PII: the number goes only into the engine request body — never logged, audited or returned.
+    const phone = await getProfilePhone(userId);
 
     let res: Response;
     try {
@@ -160,6 +172,7 @@ export async function sendWelcomeEmail(
           contact: {
             email: profile.email,
             external_id: userId,
+            ...(phone ? { phone } : {}),
             // The engine rejects empty strings (min(1)), so a missing part is omitted, not sent as ''.
             ...(first ? { first_name: first } : {}),
             ...(last ? { last_name: last } : {})
@@ -190,7 +203,11 @@ export async function sendWelcomeEmail(
     // Accepted: only now do the user's earlier links stop working.
     await deleteWelcomeTokensForUser(userId, identifier);
     await audit(actorId, opts.orgId, userId, true);
-    return { status: 'sent' };
+    return {
+      status: 'sent',
+      sms: phone ? 'included' : 'no_phone',
+      ...(phone ? { smsEnding: ukMobileLast3(phone) ?? undefined } : {})
+    };
   } catch (error) {
     // Never log the error object itself: it could carry the request body (the link). Name only.
     console.error('sendWelcomeEmail failed:', error instanceof Error ? error.name : 'unknown');

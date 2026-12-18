@@ -1,4 +1,5 @@
 import * as schema from '@db/schema';
+import { profilePublicColumns } from '@db/utils/profile-columns';
 
 import type { TNewQuestionAnswer, TNewSubmission, TQuestionAnswer, TSubmission } from '@db/types';
 import { and, count, db, eq, inArray, sql } from '@db/drizzle';
@@ -79,7 +80,7 @@ export async function getSubmissionsByCourseIdWithDetails(
       .select({
         submission: schema.submission,
         groupmember: schema.groupmember,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.submission)
       .leftJoin(schema.groupmember, eq(schema.submission.submittedBy, schema.groupmember.id))
@@ -142,7 +143,7 @@ export async function getSubmissionsForGrading(courseId: string) {
         exercise: schema.exercise,
         lesson: schema.lesson,
         groupmember: schema.groupmember,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.submission)
       .innerJoin(schema.exercise, eq(schema.submission.exerciseId, schema.exercise.id))

@@ -413,7 +413,7 @@
                                     row.status === 'DEACTIVATED'}
                                   onSelect={() => resendWelcome(row)}
                                 >
-                                  <MailPlusIcon class="size-4" /> Resend welcome email
+                                  <MailPlusIcon class="size-4" /> Resend welcome (email + text)
                                 </DropdownMenu.Item>
                               {/if}
                               <DropdownMenu.Separator />

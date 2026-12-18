@@ -85,7 +85,9 @@ const getProfileById = vi.hoisted(() => vi.fn(async (id: string) => (profiles as
 const updateProfile = vi.hoisted(() => vi.fn(async () => undefined));
 const authNames = vi.hoisted(() => ({}) as Record<string, string | null>);
 const getAuthUserName = vi.hoisted(() => vi.fn(async (id: string) => authNames[id] ?? null));
-vi.mock('@cio/db/queries/auth', () => ({ getProfileById, getAuthUserName, updateProfile }));
+const phones = vi.hoisted(() => ({}) as Record<string, string | null>);
+const getProfilePhone = vi.hoisted(() => vi.fn(async (id: string) => phones[id] ?? null));
+vi.mock('@cio/db/queries/auth', () => ({ getProfileById, getAuthUserName, updateProfile, getProfilePhone }));
 const setCredentialPassword = vi.hoisted(() => vi.fn((..._a: unknown[]) => undefined));
 const deleteSessionsByUserId = vi.hoisted(() => vi.fn((..._a: unknown[]) => undefined));
 const redeemWelcomeToken = vi.hoisted(() =>
@@ -131,6 +133,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   store.verification = [];
   store.audits = [];
+  for (const k of Object.keys(phones)) delete phones[k];
   envMock.env.WELCOME_EMAIL_MODE = 'auto';
   envMock.env.EMAIL_ENGINE_URL = 'http://127.0.0.1:59100';
   envMock.env.EMAIL_ENGINE_KEY = 'k-test';
@@ -240,6 +243,21 @@ describe('sendWelcomeEmail', () => {
     expect(JSON.stringify(recordAudit.mock.calls)).not.toContain(token);
     expect(JSON.stringify(recordAudit.mock.calls)).not.toContain('l@e2e.local');
     expect(recordAudit.mock.calls[0][0]).toMatchObject({ action: 'welcome_email.sent', entityId: 'u-1' });
+  });
+
+  it('includes the learner mobile (E.164) in the engine contact and reports sms: included; never audited', async () => {
+    phones['u-1'] = '+447700900123';
+    const r = await sendWelcomeEmail('u-1', { actorId: 'admin-1', orgId: 'o-1' });
+    expect(r).toEqual({ status: 'sent', sms: 'included', smsEnding: '123' });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.contact.phone).toBe('+447700900123');
+    expect(JSON.stringify(recordAudit.mock.calls)).not.toContain('7700900123');
+  });
+
+  it('no mobile on file: contact has no phone key and sms is no_phone', async () => {
+    const r = await sendWelcomeEmail('u-1', { actorId: 'admin-1', orgId: 'o-1' });
+    expect(r).toEqual({ status: 'sent', sms: 'no_phone' });
+    expect('phone' in JSON.parse(fetchMock.mock.calls[0][1].body).contact).toBe(false);
   });
 
   it('omits last_name for a single-word name and both names for an empty name', async () => {

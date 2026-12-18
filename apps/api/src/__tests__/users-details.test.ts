@@ -27,7 +27,9 @@ vi.mock('@cio/db/queries/auth', () => ({
   getProfileById: vi.fn(),
   markUserAndProfileEmailVerified: vi.fn(),
   updateProfile: vi.fn(),
-  updateUserAndProfileName: vi.fn(async () => undefined)
+  updateUserAndProfileName: vi.fn(async () => undefined),
+  getProfilePhone: vi.fn(async () => null),
+  setProfilePhone: vi.fn(async () => undefined)
 }));
 vi.mock('@cio/db/audit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@cio/db/audit')>()),
@@ -40,7 +42,7 @@ vi.mock('@cio/db/drizzle', async (importOriginal) => ({
 vi.mock('@api/services/onboarding/onboarding', () => ({ listOnboardingCourses: vi.fn(), onboardLearner: vi.fn() }));
 
 import { getOrganizationMemberByIdAndOrg, getUserOrgRolesMap } from '@cio/db/queries/organization';
-import { getProfileById, updateUserAndProfileName } from '@cio/db/queries/auth';
+import { getProfileById, getProfilePhone, setProfilePhone, updateUserAndProfileName } from '@cio/db/queries/auth';
 import { recordAudit } from '@cio/db/audit';
 import { updateMemberName } from '@api/services/organization/users';
 import { usersRouter } from '@api/routes/organization/users';
@@ -62,6 +64,8 @@ const mRoles = vi.mocked(getUserOrgRolesMap);
 const mProfile = vi.mocked(getProfileById);
 const mUpdate = vi.mocked(updateUserAndProfileName);
 const mAudit = vi.mocked(recordAudit);
+const mGetPhone = vi.mocked(getProfilePhone);
+const mSetPhone = vi.mocked(setProfilePhone);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -141,5 +145,53 @@ describe('updateMemberName — service', () => {
     expect(res).toEqual({ userId: 'u-target', changed: false });
     expect(mUpdate).not.toHaveBeenCalled();
     expect(mAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateMemberName — mobile (learners only)', () => {
+  it('sets a mobile (normalised), audits only a flag, never the number', async () => {
+    const res = await updateMemberName(ORG, admin, 7, 'Old Name', '07700 900123');
+    expect(res).toEqual({ userId: 'u-target', changed: true });
+    expect(mSetPhone).toHaveBeenCalledWith('u-target', '+447700900123', { tx: true });
+    expect(mUpdate).not.toHaveBeenCalled();
+    const audit = mAudit.mock.calls[0][0];
+    expect(audit.metadata).toEqual({ fields: ['phone'], phoneChanged: true });
+    expect(JSON.stringify(audit)).not.toContain('7700');
+  });
+
+  it('name + mobile together are one transaction and one audit', async () => {
+    await updateMemberName(ORG, admin, 7, 'New Name', '+44 7700 900123');
+    expect(mUpdate).toHaveBeenCalledTimes(1);
+    expect(mSetPhone).toHaveBeenCalledWith('u-target', '+447700900123', { tx: true });
+    expect(mAudit).toHaveBeenCalledTimes(1);
+    expect(mAudit.mock.calls[0][0].metadata).toEqual({ fields: ['fullname', 'phone'], phoneChanged: true });
+  });
+
+  it('empty string clears the mobile', async () => {
+    mGetPhone.mockResolvedValue('+447700900123');
+    await updateMemberName(ORG, admin, 7, 'Old Name', '');
+    expect(mSetPhone).toHaveBeenCalledWith('u-target', null, { tx: true });
+  });
+
+  it('same mobile / mobile omitted is a no-op', async () => {
+    mGetPhone.mockResolvedValue('+447700900123');
+    expect((await updateMemberName(ORG, admin, 7, 'Old Name', '07700900123')).changed).toBe(false);
+    expect((await updateMemberName(ORG, admin, 7, 'Old Name')).changed).toBe(false);
+    expect(mSetPhone).not.toHaveBeenCalled();
+  });
+
+  it('invalid mobile -> 400 and nothing is written (not even the name)', async () => {
+    await expect(updateMemberName(ORG, admin, 7, 'New Name', '12345')).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Enter a UK mobile number (07…)'
+    });
+    expect(mUpdate).not.toHaveBeenCalled();
+    expect(mSetPhone).not.toHaveBeenCalled();
+  });
+
+  it('a mobile on a tutor is refused (400)', async () => {
+    mRoles.mockResolvedValue({ [ORG]: 2 });
+    await expect(updateMemberName(ORG, admin, 7, 'New Name', '07700900123')).rejects.toMatchObject({ statusCode: 400 });
+    expect(mSetPhone).not.toHaveBeenCalled();
   });
 });

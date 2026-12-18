@@ -167,12 +167,12 @@ class UsersApi extends BaseApiWithErrors {
   }
 
   /** Edit a tutor's / learner's display name (Admin only; email is not editable). */
-  async updateDetails(memberId: number, name: string) {
+  async updateDetails(memberId: number, name: string, mobile?: string) {
     return this.execute<(typeof classroomio.organization.users)[':memberId']['details']['$put']>({
       requestFn: () =>
         classroomio.organization.users[':memberId'].details.$put({
           param: { memberId: String(memberId) },
-          json: { name }
+          json: { name, ...(mobile !== undefined ? { mobile } : {}) }
         }),
       logContext: 'updating user details',
       onError: (result) => {
@@ -182,7 +182,8 @@ class UsersApi extends BaseApiWithErrors {
   }
 
   // ── Enrolment PII (Admin-only) ──────────────────────────────────────────────
-  async getProfile(memberId: number): Promise<LearnerProfile | undefined> {
+  /** Enrolment PII plus the learner's UK mobile (E.164, admin-only; null when none). */
+  async getProfile(memberId: number): Promise<(LearnerProfile & { mobile?: string | null }) | undefined> {
     const res = await this.execute<(typeof classroomio.organization.users)[':memberId']['profile']['$get']>({
       requestFn: () =>
         classroomio.organization.users[':memberId'].profile.$get({ param: { memberId: String(memberId) } }),
@@ -191,7 +192,7 @@ class UsersApi extends BaseApiWithErrors {
         snackbar.error(errorText(result));
       }
     });
-    return res?.data as LearnerProfile | undefined;
+    return res?.data as (LearnerProfile & { mobile?: string | null }) | undefined;
   }
 
   async saveProfile(memberId: number, profile: LearnerProfile) {

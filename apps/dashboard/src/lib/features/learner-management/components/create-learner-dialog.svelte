@@ -4,6 +4,7 @@
   import { Button } from '@cio/ui/base/button';
   import { Input } from '@cio/ui/base/input';
   import { Checkbox } from '@cio/ui/base/checkbox';
+  import { normaliseUkMobile } from '@cio/utils/functions';
   import { learnerManagementApi } from '$features/learner-management/api/learner-management.svelte';
   import RevealPanel from './reveal-panel.svelte';
   import AddTutorToCourseDialog from './add-tutor-to-course-dialog.svelte';
@@ -29,6 +30,9 @@
   let firstName = $state('');
   let lastName = $state('');
   let email = $state('');
+  // Optional UK mobile for the welcome text. Blank = none.
+  let mobile = $state('');
+  const mobileInvalid = $derived(mobile.trim() !== '' && !normaliseUkMobile(mobile));
   // One row per course, each with its own tutor (at least one row).
   let rows = $state<Row[]>([{ key: 0, courseId: '', tutorId: '' }]);
   let nextKey = 1;
@@ -51,7 +55,12 @@
       new Set(rows.map((r) => r.courseId)).size === rows.length
   );
   const canSubmit = $derived(
-    !!firstName.trim() && !!lastName.trim() && !!email.trim() && rowsValid && !learnerManagementApi.creating
+    !!firstName.trim() &&
+      !!lastName.trim() &&
+      !!email.trim() &&
+      !mobileInvalid &&
+      rowsValid &&
+      !learnerManagementApi.creating
   );
 
   const courseLabel = (id: string) =>
@@ -123,6 +132,7 @@
     firstName = '';
     lastName = '';
     email = '';
+    mobile = '';
     rows = [{ key: nextKey++, courseId: '', tutorId: '' }];
     createError = '';
     addedTeam = {};
@@ -136,6 +146,7 @@
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim(),
+      ...(mobile.trim() ? { mobile: mobile.trim() } : {}),
       enrolments: rows.map((r) => ({ courseId: r.courseId, tutorId: r.tutorId })),
       ...(welcomeEnabled ? { sendWelcomeEmail: sendWelcome } : {})
     });
@@ -165,16 +176,22 @@
 
       {#if learnerManagementApi.revealed.welcomeEmail === 'sent'}
         <p class="text-sm text-emerald-600 dark:text-emerald-400">
-          Welcome email sent. The learner can set their own password from the link.
+          Welcome email sent{learnerManagementApi.revealed.welcomeSms === 'included' &&
+          learnerManagementApi.revealed.welcomeSmsEnding
+            ? ` · text to mobile ending ${learnerManagementApi.revealed.welcomeSmsEnding}`
+            : learnerManagementApi.revealed.welcomeSms === 'no_phone'
+              ? ' · no mobile on file, so no text'
+              : ''}. The learner can set their own password from the link.
         </p>
       {:else if learnerManagementApi.revealed.welcomeEmailReason === 'not_requested'}
         <p class="text-muted-foreground text-sm">
-          No welcome email was sent. Share the temporary password above, or use Resend welcome email in the learner's
-          menu.
+          No welcome email was sent. Share the temporary password above, or use Resend welcome (email + text) in the
+          learner's menu.
         </p>
       {:else if learnerManagementApi.revealed.welcomeEmail === 'failed'}
         <p class="text-sm text-amber-600 dark:text-amber-400">
-          Welcome email not sent. Use Resend welcome email in the learner's menu, or share the temporary password above.
+          Welcome email not sent. Use Resend welcome (email + text) in the learner's menu, or share the temporary
+          password above.
         </p>
       {/if}
 
@@ -202,6 +219,24 @@
         <div class="space-y-1">
           <label for="nl-email" class="text-sm font-medium">Email</label>
           <Input id="nl-email" type="email" bind:value={email} placeholder="jane@example.com" autocomplete="off" />
+        </div>
+
+        <div class="space-y-1">
+          <label for="nl-mobile" class="text-sm font-medium">Mobile (optional)</label>
+          <Input
+            id="nl-mobile"
+            type="tel"
+            inputmode="tel"
+            bind:value={mobile}
+            placeholder="07…"
+            autocomplete="off"
+            maxlength={40}
+          />
+          {#if mobileInvalid}
+            <p class="text-xs text-red-600">Enter a UK mobile number (07…)</p>
+          {:else}
+            <p class="text-muted-foreground text-xs">UK mobile. Used for the welcome text.</p>
+          {/if}
         </div>
 
         <div class="space-y-2">
@@ -288,7 +323,9 @@
             <Checkbox class="mt-0.5" bind:checked={sendWelcome} />
             <span>
               <span class="font-medium">Send welcome email now</span>
-              <span class="text-muted-foreground block text-xs">Emails a one-time link to set their password</span>
+              <span class="text-muted-foreground block text-xs"
+                >Emails (and texts, if a mobile is entered) a one-time link to set their password</span
+              >
             </span>
           </label>
         {/if}

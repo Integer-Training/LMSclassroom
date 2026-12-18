@@ -47,12 +47,12 @@ describe('migration 0030_allocation_course_scope.sql — additive + idempotent',
     }
   });
 
-  it('is registered in the drizzle journal (last entry) and has a snapshot', () => {
+  it('is registered in the drizzle journal and has a snapshot', () => {
     const journal = JSON.parse(read('packages/db/src/migrations/meta/_journal.json')) as {
       entries: { idx: number; tag: string }[];
     };
-    const last = journal.entries[journal.entries.length - 1];
-    expect(last.tag).toBe('0030_allocation_course_scope');
+    const entry = journal.entries.find((e) => e.tag === '0030_allocation_course_scope');
+    expect(entry).toBeDefined();
     expect(read('packages/db/src/migrations/meta/0030_snapshot.json')).toContain('tutor_allocation_course');
   });
 });

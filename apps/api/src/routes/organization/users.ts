@@ -125,8 +125,8 @@ export const usersRouter = new Hono()
         const orgId = c.req.header('cio-org-id')!;
         const actor = c.get('actor') as Actor;
         const { memberId } = c.req.valid('param');
-        const { name } = c.req.valid('json');
-        const data = await updateMemberName(orgId, actor, memberId, name);
+        const { name, mobile } = c.req.valid('json');
+        const data = await updateMemberName(orgId, actor, memberId, name, mobile);
         return c.json({ success: true, data }, 200);
       } catch (error) {
         return handleError(c, error, 'Failed to update user details');

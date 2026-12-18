@@ -48,7 +48,11 @@ type OnPasswordResetEmail = Parameters<
 async function sendResetPassword(options: ResetPasswordOptions) {
   const { user, url } = options;
 
-  const [profile] = await db.select().from(schema.profile).where(eq(schema.profile.id, user.id)).limit(1);
+  const [profile] = await db
+    .select({ fullname: schema.profile.fullname })
+    .from(schema.profile)
+    .where(eq(schema.profile.id, user.id))
+    .limit(1);
   if (!profile) {
     throw new Error('Profile not found');
   }
@@ -66,7 +70,11 @@ async function sendResetPassword(options: ResetPasswordOptions) {
 async function onPasswordReset(options: OnPasswordResetEmail) {
   const { user } = options;
 
-  const [profile] = await db.select().from(schema.profile).where(eq(schema.profile.id, user.id)).limit(1);
+  const [profile] = await db
+    .select({ fullname: schema.profile.fullname })
+    .from(schema.profile)
+    .where(eq(schema.profile.id, user.id))
+    .limit(1);
   if (!profile) {
     throw new Error('Profile not found');
   }

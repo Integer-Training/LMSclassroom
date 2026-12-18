@@ -1,8 +1,29 @@
 import * as schema from '@db/schema';
+import { profilePublicColumns } from '@db/utils/profile-columns';
 
 import type { TProfile } from '@db/types';
 import { db, type DbOrTxClient } from '@db/drizzle';
 import { and, eq, inArray, ne } from 'drizzle-orm';
+
+// PRIVACY: profile.phone is admin-only PII. Every general profile read/write returns these columns (everything EXCEPT
+// phone) so it can never leak via a session, the learner's own profile API, messaging, etc. Admin learner
+// management reads it explicitly through getProfilePhone / its own select.
+
+/** Set (E.164) or clear (null) the learner's UK mobile. ADMIN-ONLY. */
+export async function setProfilePhone(id: string, phone: string | null, dbClient: DbOrTxClient = db): Promise<void> {
+  await dbClient.update(schema.profile).set({ phone }).where(eq(schema.profile.id, id));
+}
+
+/** The learner's UK mobile (E.164) or null. ADMIN-ONLY — call only from admin learner-management paths. */
+export async function getProfilePhone(id: string, dbClient: DbOrTxClient = db): Promise<string | null> {
+  const [row] = await dbClient
+    .select({ phone: schema.profile.phone })
+    .from(schema.profile)
+    .where(eq(schema.profile.id, id))
+    .limit(1);
+
+  return row?.phone ?? null;
+}
 
 /**
  * True when the auth user has any non-credential account (OAuth/SSO). Those providers verify email.
@@ -42,7 +63,11 @@ export async function syncProfileEmailVerificationFromAuthUser(userId: string, d
       return null;
     }
 
-    const [profile] = await dbClient.select().from(schema.profile).where(eq(schema.profile.id, userId)).limit(1);
+    const [profile] = await dbClient
+      .select(profilePublicColumns)
+      .from(schema.profile)
+      .where(eq(schema.profile.id, userId))
+      .limit(1);
     if (!profile) {
       return null;
     }
@@ -90,7 +115,11 @@ export async function syncProfileEmailVerificationFromAuthUser(userId: string, d
 }
 
 export const getProfileById = async (id: string) => {
-  const [profile] = await db.select().from(schema.profile).where(eq(schema.profile.id, id)).limit(1);
+  const [profile] = await db
+    .select(profilePublicColumns)
+    .from(schema.profile)
+    .where(eq(schema.profile.id, id))
+    .limit(1);
 
   return profile;
 };
@@ -103,7 +132,11 @@ export const getAuthUserName = async (id: string): Promise<string | null> => {
 };
 
 export const getProfileByEmail = async (email: string) => {
-  const [profile] = await db.select().from(schema.profile).where(eq(schema.profile.email, email)).limit(1);
+  const [profile] = await db
+    .select(profilePublicColumns)
+    .from(schema.profile)
+    .where(eq(schema.profile.email, email))
+    .limit(1);
 
   return profile;
 };
@@ -111,7 +144,7 @@ export const getProfileByEmail = async (email: string) => {
 export async function getProfilesByEmails(emails: string[]) {
   if (emails.length === 0) return [];
 
-  return db.select().from(schema.profile).where(inArray(schema.profile.email, emails));
+  return db.select(profilePublicColumns).from(schema.profile).where(inArray(schema.profile.email, emails));
 }
 
 export const updateProfile = async (id: string, data: Partial<Omit<TProfile, 'id' | 'createdAt' | 'updatedAt'>>) => {
@@ -151,7 +184,11 @@ export const updateProfile = async (id: string, data: Partial<Omit<TProfile, 'id
     setData = { ...setData, settings: mergedSettings as TProfile['settings'] };
   }
 
-  const [updatedProfile] = await db.update(schema.profile).set(setData).where(eq(schema.profile.id, id)).returning();
+  const [updatedProfile] = await db
+    .update(schema.profile)
+    .set(setData)
+    .where(eq(schema.profile.id, id))
+    .returning(profilePublicColumns);
 
   return updatedProfile;
 };

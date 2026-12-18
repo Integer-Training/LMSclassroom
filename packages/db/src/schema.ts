@@ -1,6 +1,7 @@
 import {
   bigint,
   boolean,
+  check,
   date,
   doublePrecision,
   foreignKey,
@@ -446,7 +447,9 @@ export const profile = pgTable(
     isRestricted: boolean('is_restricted').default(false).notNull(),
     // PearlLMS Phase 1: account status. DEACTIVATED is denied at the actor resolver.
     status: memberStatus('status').default('ACTIVE').notNull(),
-    settings: jsonb().default({}).$type<Record<string, unknown>>()
+    settings: jsonb().default({}).$type<Record<string, unknown>>(),
+    // UK mobile, E.164 (+447XXXXXXXXX). ADMIN-ONLY PII: used for the welcome text; never in sessions/audit/logs.
+    phone: varchar({ length: 16 })
   },
   (table) => [
     foreignKey({
@@ -457,7 +460,8 @@ export const profile = pgTable(
     unique('profile_username_key').on(table.username),
     unique('profile_email_key').on(table.email),
     index('idx_profile_id').on(table.id),
-    index('idx_profile_email').on(table.email)
+    index('idx_profile_email').on(table.email),
+    check('profile_phone_uk_mobile_check', sql`${table.phone} IS NULL OR ${table.phone} ~ '^\\+447\\d{9}$'`)
   ]
 );
 

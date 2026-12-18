@@ -21,7 +21,8 @@ import { createOrgUser } from '@api/services/organization/users';
 import { enrolNewLearner, validateNewLearnerEnrolments } from '@api/services/organization/learner-courses';
 import { getOrganizationMemberByIdAndOrg } from '@cio/db/queries/organization';
 import { getOrgMemberRoleId } from '@cio/db/queries/allocation';
-import { getProfileById } from '@cio/db/queries/auth';
+import { getProfileById, setProfilePhone } from '@cio/db/queries/auth';
+import { parseOptionalUkMobile } from '@api/services/organization/mobile';
 import { mintLoginLinkToken } from '@cio/db/auth';
 import { recordAudit, AUDIT_ACTIONS } from '@cio/db/audit';
 import {
@@ -355,13 +356,20 @@ export interface CreateLearnerInput {
   enrolments?: { courseId: string; tutorId: string }[];
   /** Admin tickbox. true = send the welcome email (manual or auto), false = don't; omitted = auto sends, manual doesn't. */
   sendWelcomeEmail?: boolean;
+  /** Optional UK mobile (any accepted format; blank = none). Stored as +447… for the welcome text. */
+  mobile?: string;
 }
 export interface CreateResult {
   userId: string;
   name: string;
   temporaryPassword: string;
   /** Present for learners: the outcome of the welcome email (skipped when the mode is not 'auto'). */
-  welcomeEmail?: { status: WelcomeEmailResult['status']; reason?: string };
+  welcomeEmail?: {
+    status: WelcomeEmailResult['status'];
+    reason?: string;
+    sms?: WelcomeEmailResult['sms'];
+    smsEnding?: string;
+  };
 }
 
 /**
@@ -374,6 +382,8 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
   const name = `${input.firstName.trim()} ${input.lastName.trim()}`.trim();
   if (!name) throw new AppError('A name is required', ErrorCodes.VALIDATION_ERROR, 400, 'firstName');
   const email = input.email.trim().toLowerCase();
+  // Validate the optional mobile BEFORE creating anything (a bad number must not leave an orphan account).
+  const phone = parseOptionalUkMobile(input.mobile);
 
   // A learner is always enrolled in at least one course with a tutor. The new `enrolments` list also requires each
   // tutor to be on that course's team; the legacy pair keeps its old rule (any active tutor of the org).
@@ -397,16 +407,38 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
   // write the compliance records. Same logic as Manage courses.
   await enrolNewLearner(actor, userId, email, enrolments, useList);
 
+  // Mobile: stored for admin use + the welcome text. Best effort — a failure here must not fail the creation (the
+  // admin can add it via Edit details). Audit carries only a flag, never the number.
+  if (phone) {
+    try {
+      await setProfilePhone(userId, phone);
+      await recordAudit({
+        actor,
+        action: AUDIT_ACTIONS.PROFILE_UPDATED,
+        entityType: 'profile',
+        entityId: userId,
+        metadata: { fields: ['phone'], phoneChanged: true }
+      });
+    } catch {
+      /* the learner exists; the mobile can be added from Edit details */
+    }
+  }
+
   // Welcome email: mode off never sends; an explicit tickbox value wins; omitted keeps the mode default (auto sends).
   // sendWelcomeEmail never throws; the extra try/catch is belt and braces — a mail problem must never fail the
   // creation (the temporary password is still revealed to the admin).
   let welcomeStatus: WelcomeEmailResult['status'] = 'skipped';
   let welcomeReason: string | undefined;
+  let welcomeSms: WelcomeEmailResult['sms'];
+  let welcomeSmsEnding: string | undefined;
   const mode = welcomeEmailMode();
   if (mode !== 'off' && input.sendWelcomeEmail === false) welcomeReason = 'not_requested';
   if (mode !== 'off' && (input.sendWelcomeEmail ?? mode === 'auto')) {
     try {
-      welcomeStatus = (await sendWelcomeEmail(userId, { actorId: actor.userId, orgId })).status;
+      const sent = await sendWelcomeEmail(userId, { actorId: actor.userId, orgId });
+      welcomeStatus = sent.status;
+      welcomeSms = sent.sms;
+      welcomeSmsEnding = sent.smsEnding;
     } catch {
       welcomeStatus = 'failed';
     }
@@ -416,7 +448,12 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
     userId,
     name,
     temporaryPassword,
-    welcomeEmail: { status: welcomeStatus, ...(welcomeReason ? { reason: welcomeReason } : {}) }
+    welcomeEmail: {
+      status: welcomeStatus,
+      ...(welcomeReason ? { reason: welcomeReason } : {}),
+      ...(welcomeSms ? { sms: welcomeSms } : {}),
+      ...(welcomeSmsEnding ? { smsEnding: welcomeSmsEnding } : {})
+    }
   };
 }
 

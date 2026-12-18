@@ -73,6 +73,8 @@ export const ZEditMemberDetails = z.object({
     .string()
     .trim()
     .transform((v) => v.replace(/\s+/g, ' '))
-    .pipe(z.string().min(1).max(200))
+    .pipe(z.string().min(1).max(200)),
+  // Learners only. Optional UK mobile: omitted = unchanged, '' = clear. Validated/normalised in the service.
+  mobile: z.string().trim().max(40).optional()
 });
 export type TEditMemberDetails = z.infer<typeof ZEditMemberDetails>;

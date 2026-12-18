@@ -11,6 +11,13 @@ vi.mock('@api/services/organization/welcome-email', () => ({
   resendWelcomeEmail: vi.fn(),
   consumeSetPasswordToken: vi.fn()
 }));
+const setProfilePhone = vi.hoisted(() => vi.fn(async () => undefined));
+const recordAudit = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@cio/db/queries/auth', () => ({ getProfileById: vi.fn(), setProfilePhone }));
+vi.mock('@cio/db/audit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cio/db/audit')>()),
+  recordAudit
+}));
 vi.mock('@api/services/organization/users', () => ({
   createOrgUser: vi.fn(async () => ({ userId: 'u-new', temporaryPassword: 'Temp-Pass-1' }))
 }));
@@ -36,6 +43,33 @@ describe('createLearner welcome email', () => {
     expect(sendWelcomeEmail).toHaveBeenCalledWith('u-new', { actorId: 'admin-1', orgId: 'o-1' });
     expect(r.welcomeEmail).toEqual({ status: 'sent' });
     expect(r.temporaryPassword).toBe('Temp-Pass-1');
+  });
+
+  it('mobile: normalised to +447… and stored; audit carries only a flag; sms status passed through', async () => {
+    sendWelcomeEmail.mockResolvedValue({ status: 'sent', sms: 'included' });
+    const r = await createLearner(actor, { ...input, mobile: '07700 900-123' });
+    expect(setProfilePhone).toHaveBeenCalledWith('u-new', '+447700900123');
+    expect(r.welcomeEmail).toEqual({ status: 'sent', sms: 'included' });
+    const audit = recordAudit.mock.calls.map((c) => c[0] as { metadata: unknown });
+    expect(audit).toHaveLength(1);
+    expect(audit[0].metadata).toEqual({ fields: ['phone'], phoneChanged: true });
+    expect(JSON.stringify(audit)).not.toContain('7700');
+  });
+
+  it('no / blank mobile: nothing stored', async () => {
+    sendWelcomeEmail.mockResolvedValue({ status: 'sent', sms: 'no_phone' });
+    await createLearner(actor, input);
+    await createLearner(actor, { ...input, mobile: '   ' });
+    expect(setProfilePhone).not.toHaveBeenCalled();
+  });
+
+  it('invalid mobile -> 400 before anything is created', async () => {
+    await expect(createLearner(actor, { ...input, mobile: '020 7946 0958' })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Enter a UK mobile number (07…)'
+    });
+    expect(sendWelcomeEmail).not.toHaveBeenCalled();
+    expect(setProfilePhone).not.toHaveBeenCalled();
   });
 
   it('engine failure (or a throw) never fails the creation', async () => {

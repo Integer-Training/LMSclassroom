@@ -1,4 +1,5 @@
 import * as schema from '@db/schema';
+import { profilePublicColumns } from '@db/utils/profile-columns';
 
 import type { TCourseNewsfeed, TCourseNewsfeedComment, TNewCourseNewsfeed, TNewCourseNewsfeedComment } from '@db/types';
 import { and, db, desc, eq, isNull, lt, ne, sql } from '@db/drizzle';
@@ -22,7 +23,7 @@ export async function getNewsfeedByCourseId(courseId: string): Promise<
     const feeds = await db
       .select({
         feed: schema.courseNewsfeed,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.courseNewsfeed)
       .leftJoin(schema.groupmember, eq(schema.courseNewsfeed.authorId, schema.groupmember.id))
@@ -87,7 +88,7 @@ export async function getNewsfeedByCourseIdPaginated(
     const feeds = await db
       .select({
         feed: schema.courseNewsfeed,
-        profile: schema.profile,
+        profile: profilePublicColumns,
         commentCount: getCommentCount()
       })
       .from(schema.courseNewsfeed)
@@ -261,7 +262,7 @@ export async function getNewsfeedCommentsByFeedIdPaginated(
       .select({
         comment: schema.courseNewsfeedComment,
         groupmember: schema.groupmember,
-        profile: schema.profile,
+        profile: profilePublicColumns,
         replyToAuthorFullname: replyTargetProfile.fullname,
         replyCount: sql<number>`
           COALESCE(
@@ -463,7 +464,7 @@ export async function getNewsfeedForEmail(
         course: schema.course,
         organization: schema.organization,
         authorGroupMember: schema.groupmember,
-        authorProfile: schema.profile
+        authorProfile: profilePublicColumns
       })
       .from(schema.courseNewsfeed)
       .innerJoin(schema.course, eq(schema.courseNewsfeed.courseId, schema.course.id))
@@ -489,7 +490,7 @@ export async function getNewsfeedForEmail(
     const membersResult = await db
       .select({
         groupMember: schema.groupmember,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.groupmember)
       .innerJoin(schema.course, eq(schema.course.groupId, schema.groupmember.groupId))

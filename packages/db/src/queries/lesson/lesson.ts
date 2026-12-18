@@ -1,4 +1,5 @@
 import * as schema from '@db/schema';
+import { profilePublicColumns } from '@db/utils/profile-columns';
 
 import type {
   TLesson,
@@ -170,7 +171,7 @@ export async function getLessonCommentsByLessonId(lessonId: string) {
       .select({
         comment: schema.lessonComment,
         groupmember: schema.groupmember,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.lessonComment)
       .leftJoin(schema.groupmember, eq(schema.lessonComment.groupmemberId, schema.groupmember.id))
@@ -242,7 +243,7 @@ export async function getLessonCommentsByLessonIdPaginated(
       .select({
         comment: schema.lessonComment,
         groupmember: schema.groupmember,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.lessonComment)
       .leftJoin(schema.groupmember, eq(schema.lessonComment.groupmemberId, schema.groupmember.id))

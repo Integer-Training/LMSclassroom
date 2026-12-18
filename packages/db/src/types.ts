@@ -34,7 +34,8 @@ export type TNewCurrency = typeof schema.currency.$inferInsert;
 export type TAppsPollOption = typeof schema.appsPollOption.$inferSelect;
 export type TNewAppsPollOption = typeof schema.appsPollOption.$inferInsert;
 
-export type TProfile = typeof schema.profile.$inferSelect;
+/** Profile WITHOUT phone (admin-only PII; see queries/auth/profile.ts getProfilePhone). */
+export type TProfile = Omit<typeof schema.profile.$inferSelect, 'phone'>;
 export type TNewProfile = typeof schema.profile.$inferInsert;
 
 export type TOption = typeof schema.option.$inferSelect;

@@ -44,6 +44,8 @@ export interface CreateLearnerInput {
   enrolments?: { courseId: string; tutorId: string }[];
   /** Tickbox: send the welcome email now. Omit to use the server default. */
   sendWelcomeEmail?: boolean;
+  /** Optional UK mobile (any accepted format); the server normalises it to +447…. */
+  mobile?: string;
 }
 
 export interface RevealedCredentials {
@@ -52,6 +54,10 @@ export interface RevealedCredentials {
   /** Welcome email outcome for a newly created learner ('skipped' when the mode is not auto). */
   welcomeEmail?: 'sent' | 'skipped' | 'failed';
   welcomeEmailReason?: string;
+  /** Whether the welcome text was requested: 'included' (mobile on file) or 'no_phone'. */
+  welcomeSms?: 'included' | 'no_phone';
+  /** Last 3 digits of the mobile the text went to. */
+  welcomeSmsEnding?: string;
 }
 
 class LearnerManagementApi extends BaseApi {
@@ -92,13 +98,20 @@ class LearnerManagementApi extends BaseApi {
             userId: string;
             name: string;
             temporaryPassword: string;
-            welcomeEmail?: { status: 'sent' | 'skipped' | 'failed'; reason?: string };
+            welcomeEmail?: {
+              status: 'sent' | 'skipped' | 'failed';
+              reason?: string;
+              sms?: 'included' | 'no_phone';
+              smsEnding?: string;
+            };
           };
           this.revealed = {
             name: data.name,
             password: data.temporaryPassword,
             welcomeEmail: data.welcomeEmail?.status,
-            welcomeEmailReason: data.welcomeEmail?.reason
+            welcomeEmailReason: data.welcomeEmail?.reason,
+            welcomeSms: data.welcomeEmail?.sms,
+            welcomeSmsEnding: data.welcomeEmail?.smsEnding
           };
           this.load();
         },
@@ -144,7 +157,17 @@ class LearnerManagementApi extends BaseApi {
         param: { memberId: String(memberId) }
       });
       if (res.ok) {
-        snackbar.success('Welcome email sent');
+        const body = (await res.json().catch(() => null)) as {
+          data?: { sms?: 'included' | 'no_phone'; smsEnding?: string };
+        } | null;
+        const sms = body?.data?.sms;
+        snackbar.success(
+          sms === 'included' && body?.data?.smsEnding
+            ? `Welcome email sent · text to mobile ending ${body.data.smsEnding}`
+            : sms === 'no_phone'
+              ? 'Welcome email sent · no mobile on file, so no text'
+              : 'Welcome email sent'
+        );
         return true;
       }
       snackbar.error('The welcome email could not be sent. Please try again shortly.');

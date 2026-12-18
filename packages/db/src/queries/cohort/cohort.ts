@@ -1,4 +1,5 @@
 import * as schema from '@db/schema';
+import { profilePublicColumns } from '@db/utils/profile-columns';
 
 import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 
@@ -602,7 +603,7 @@ export async function getCohortNewsfeed(
     const feeds = await db
       .select({
         feed: schema.cohortNewsfeed,
-        profile: schema.profile,
+        profile: profilePublicColumns,
         commentCount: sql<number>`
           COALESCE(
             (SELECT COUNT(*)::int
@@ -733,7 +734,7 @@ export async function getCohortNewsfeedComments(feedId: string): Promise<
     const result = await db
       .select({
         comment: schema.cohortNewsfeedComment,
-        profile: schema.profile
+        profile: profilePublicColumns
       })
       .from(schema.cohortNewsfeedComment)
       .leftJoin(schema.cohortMember, eq(schema.cohortNewsfeedComment.authorId, schema.cohortMember.id))

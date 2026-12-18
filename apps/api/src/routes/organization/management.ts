@@ -53,7 +53,9 @@ const ZCreateLearner = z
     courseId: z.string().uuid().optional(),
     tutorId: z.string().uuid().optional(),
     // Admin tickbox: true = send the welcome email, false = don't; omitted = the mode's default (auto sends, manual not).
-    sendWelcomeEmail: z.boolean().optional()
+    sendWelcomeEmail: z.boolean().optional(),
+    // Optional UK mobile for the welcome text (validated/normalised in the service; blank = none).
+    mobile: z.string().trim().max(40).optional()
   })
   .refine((v) => (v.enrolments?.length ?? 0) > 0 || (!!v.courseId && !!v.tutorId), {
     message: 'Choose at least one course and its tutor',
